@@ -1,0 +1,68 @@
+"""Unit tests for vision_bridge pose extraction, mirroring, smoothing, and UDP packets."""
+
+from __future__ import annotations
+
+import json
+import unittest
+from types import SimpleNamespace
+
+from vision_bridge import (
+    LEFT_INDEX,
+    LEFT_KNEE,
+    NOSE,
+    RIGHT_ANKLE,
+    RIGHT_WRIST,
+    PoseSmoother,
+    build_packet,
+    extract_players,
+)
+
+
+def _blank_pose() -> list[SimpleNamespace]:
+    return [SimpleNamespace(x=0.5, y=0.5, visibility=0.0) for _ in range(33)]
+
+
+class VisionBridgeTests(unittest.TestCase):
+    def test_extract_players_mirrors_and_sorts_left_to_right(self) -> None:
+        # Raw camera x=0.8 mirrors to 0.2 (Player 0 on left)
+        p_left = _blank_pose()
+        p_left[NOSE] = SimpleNamespace(x=0.8, y=0.25, visibility=0.9)
+        p_left[LEFT_INDEX] = SimpleNamespace(x=0.75, y=0.5, visibility=0.9)
+        p_left[RIGHT_WRIST] = SimpleNamespace(x=0.85, y=0.4, visibility=0.9)
+        p_left[LEFT_KNEE] = SimpleNamespace(x=0.78, y=0.8, visibility=0.9)
+
+        # Raw camera x=0.2 mirrors to 0.8 (Player 1 on right)
+        p_right = _blank_pose()
+        p_right[NOSE] = SimpleNamespace(x=0.2, y=0.3, visibility=0.9)
+        p_right[RIGHT_ANKLE] = SimpleNamespace(x=0.25, y=0.9, visibility=0.9)
+
+        players = extract_players([p_right, p_left], mirror_x=True, max_players=2)
+        self.assertEqual(len(players), 2)
+        self.assertEqual(players[0]["id"], 0)
+        self.assertAlmostEqual(players[0]["head"][0], 0.2, places=3)
+        self.assertAlmostEqual(players[0]["left_hand"][0], 0.25, places=3)
+        self.assertAlmostEqual(players[0]["right_hand"][0], 0.15, places=3)
+        self.assertAlmostEqual(players[0]["left_foot"][1], 0.8, places=3)
+
+        self.assertEqual(players[1]["id"], 1)
+        self.assertAlmostEqual(players[1]["head"][0], 0.8, places=3)
+        self.assertAlmostEqual(players[1]["right_foot"][0], 0.75, places=3)
+
+    def test_smoother_reduces_jitter(self) -> None:
+        smoother = PoseSmoother(alpha=0.5)
+        frame1 = [{"id": 0, "head": [0.2, 0.2], "left_hand": None, "right_hand": None, "left_foot": None, "right_foot": None}]
+        frame2 = [{"id": 0, "head": [0.4, 0.2], "left_hand": None, "right_hand": None, "left_foot": None, "right_foot": None}]
+        out1 = smoother.smooth(frame1)
+        out2 = smoother.smooth(frame2)
+        self.assertEqual(out1[0]["head"], [0.2, 0.2])
+        self.assertEqual(out2[0]["head"], [0.3, 0.2])
+
+    def test_build_packet_valid_json(self) -> None:
+        pkt = build_packet([{"id": 0, "head": [0.5, 0.2]}], timestamp_ms=1234)
+        decoded = json.loads(pkt.decode("utf-8"))
+        self.assertEqual(decoded["t"], 1234)
+        self.assertEqual(decoded["players"][0]["head"], [0.5, 0.2])
+
+
+if __name__ == "__main__":
+    unittest.main()

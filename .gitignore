@@ -1,0 +1,10 @@
+.godot/
+build/
+*.apk
+*.aab
+*.pck
+*.x86_64
+vision/models/*.task
+vision/__pycache__/
+__pycache__/
+*.pyc

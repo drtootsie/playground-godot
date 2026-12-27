@@ -1,0 +1,193 @@
+extends Node
+
+signal camera_status_changed(connected: bool)
+
+const JOINT_NAMES := ["head", "left_hand", "right_hand", "left_foot", "right_foot"]
+const CAMERA_TIMEOUT_SEC := 1.5
+
+var _udp := PacketPeerUDP.new()
+var _bound: bool = false
+var _last_packet_time: float = -10.0
+var camera_connected: bool = false
+
+# Normalized (0..1) player joints + normalized velocities
+var players: Array[Dictionary] = []
+
+# Fallback state for mouse / gamepad testing
+var _mouse_norm := Vector2(0.5, 0.5)
+var _prev_mouse_norm := Vector2(0.5, 0.5)
+var _mouse_vel_norm := Vector2.ZERO
+var _joy_positions: Array[Vector2] = [Vector2(0.35, 0.55), Vector2(0.65, 0.55)]
+var _joy_velocities: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _using_joypad: Array[bool] = [false, false]
+
+
+func _ready() -> void:
+	bind_port(GameState.udp_port)
+
+
+func bind_port(port: int) -> void:
+	if _bound:
+		_udp.close()
+		_bound = false
+	var err := _udp.bind(port, "*")
+	_bound = (err == OK)
+	if not _bound:
+		push_warning("MotionBridge: Failed to bind UDP port %d (err=%d)" % [port, err])
+
+
+func _process(delta: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var dt := maxf(delta, 0.001)
+
+	_poll_udp(now, dt)
+	_update_fallback(dt)
+
+	var is_cam := (now - _last_packet_time) <= CAMERA_TIMEOUT_SEC
+	if is_cam != camera_connected:
+		camera_connected = is_cam
+		camera_status_changed.emit(camera_connected)
+
+
+func _poll_udp(now: float, dt: float) -> void:
+	if not _bound:
+		return
+	var latest_packet: Dictionary = {}
+	var got_any := false
+	while _udp.get_available_packet_count() > 0:
+		var raw := _udp.get_packet().get_string_from_utf8()
+		var parsed: Variant = JSON.parse_string(raw)
+		if typeof(parsed) == TYPE_DICTIONARY and parsed.has("players"):
+			latest_packet = parsed
+			got_any = true
+
+	if not got_any:
+		return
+
+	_last_packet_time = now
+	var incoming: Array = latest_packet.get("players", [])
+	var next_players: Array[Dictionary] = []
+
+	for i in range(mini(incoming.size(), 2)):
+		var raw_p: Variant = incoming[i]
+		if typeof(raw_p) != TYPE_DICTIONARY:
+			continue
+		var prev_p: Dictionary = players[i] if i < players.size() else {}
+		var entry: Dictionary = {"id": i}
+		for joint in JOINT_NAMES:
+			var pt_arr: Variant = raw_p.get(joint, null)
+			if typeof(pt_arr) == TYPE_ARRAY and pt_arr.size() >= 2:
+				var pos := Vector2(clampf(float(pt_arr[0]), 0.0, 1.0), clampf(float(pt_arr[1]), 0.0, 1.0))
+				entry[joint] = pos
+				var vel_key: String = str(joint) + "_vel"
+				if prev_p.has(joint) and prev_p[joint] != null:
+					entry[vel_key] = (pos - (prev_p[joint] as Vector2)) / dt
+				else:
+					entry[vel_key] = Vector2.ZERO
+			else:
+				entry[joint] = null
+				entry[joint + "_vel"] = Vector2.ZERO
+		next_players.append(entry)
+
+	players = next_players
+
+
+func _update_fallback(dt: float) -> void:
+	var vp := get_viewport()
+	if vp != null:
+		var vp_size := vp.get_visible_rect().size
+		if vp_size.x > 1.0 and vp_size.y > 1.0:
+			var m := vp.get_mouse_position()
+			var next_m := Vector2(clampf(m.x / vp_size.x, 0.0, 1.0), clampf(m.y / vp_size.y, 0.0, 1.0))
+			_mouse_vel_norm = (next_m - _prev_mouse_norm) / dt
+			_prev_mouse_norm = next_m
+			_mouse_norm = next_m
+
+	for idx in range(2):
+		var ax := Input.get_joy_axis(idx, JOY_AXIS_LEFT_X)
+		var ay := Input.get_joy_axis(idx, JOY_AXIS_LEFT_Y)
+		var stick := Vector2(ax, ay)
+		if stick.length() > 0.22:
+			_using_joypad[idx] = true
+			var move := stick * 0.95 * dt
+			_joy_positions[idx] = (_joy_positions[idx] + move).clamp(Vector2(0.03, 0.05), Vector2(0.97, 0.95))
+			_joy_velocities[idx] = stick * 0.95
+		else:
+			_joy_velocities[idx] = Vector2.ZERO
+
+
+func get_player_count_detected() -> int:
+	return players.size() if camera_connected else GameState.player_count
+
+
+func get_hand_pointers(viewport_size: Vector2) -> Array[Dictionary]:
+	"""Returns [{player_id, pos, vel, label}] in viewport pixel coordinates."""
+	var out: Array[Dictionary] = []
+	if camera_connected and not players.is_empty():
+		var limit := mini(players.size(), GameState.player_count)
+		for i in range(limit):
+			var p := players[i]
+			for joint in ["left_hand", "right_hand"]:
+				var pt: Variant = p.get(joint, null)
+				if pt is Vector2:
+					var vel_norm: Vector2 = p.get(joint + "_vel", Vector2.ZERO)
+					out.append({
+						"player_id": i,
+						"joint": joint,
+						"pos": Vector2(pt.x * viewport_size.x, pt.y * viewport_size.y),
+						"vel": Vector2(vel_norm.x * viewport_size.x, vel_norm.y * viewport_size.y),
+					})
+		return out
+
+	# Fallback: Mouse / Gamepad pointers
+	var p0_pos := _joy_positions[0] if _using_joypad[0] else _mouse_norm
+	var p0_vel := _joy_velocities[0] if _using_joypad[0] else _mouse_vel_norm
+	out.append({
+		"player_id": 0,
+		"joint": "right_hand",
+		"pos": Vector2(p0_pos.x * viewport_size.x, p0_pos.y * viewport_size.y),
+		"vel": Vector2(p0_vel.x * viewport_size.x, p0_vel.y * viewport_size.y),
+	})
+	if GameState.player_count >= 2:
+		var p1_pos := _joy_positions[1]
+		var p1_vel := _joy_velocities[1]
+		out.append({
+			"player_id": 1,
+			"joint": "right_hand",
+			"pos": Vector2(p1_pos.x * viewport_size.x, p1_pos.y * viewport_size.y),
+			"vel": Vector2(p1_vel.x * viewport_size.x, p1_vel.y * viewport_size.y),
+		})
+	return out
+
+
+func get_body_colliders(viewport_size: Vector2) -> Array[Dictionary]:
+	"""Returns all tracked body points (hands, head, feet) for Keepy Uppy / Star Catcher."""
+	var out: Array[Dictionary] = []
+	if camera_connected and not players.is_empty():
+		var limit := mini(players.size(), GameState.player_count)
+		for i in range(limit):
+			var p := players[i]
+			for joint in JOINT_NAMES:
+				var pt: Variant = p.get(joint, null)
+				if pt is Vector2:
+					var vel_norm: Vector2 = p.get(joint + "_vel", Vector2.ZERO)
+					var radius := 36.0 if joint == "head" else 30.0
+					out.append({
+						"player_id": i,
+						"joint": joint,
+						"radius": radius,
+						"pos": Vector2(pt.x * viewport_size.x, pt.y * viewport_size.y),
+						"vel": Vector2(vel_norm.x * viewport_size.x, vel_norm.y * viewport_size.y),
+					})
+		return out
+
+	# Fallback: hands + virtual head slightly below pointer for easy solo testing
+	for hand in get_hand_pointers(viewport_size):
+		out.append({
+			"player_id": hand["player_id"],
+			"joint": "right_hand",
+			"radius": 34.0,
+			"pos": hand["pos"],
+			"vel": hand["vel"],
+		})
+	return out

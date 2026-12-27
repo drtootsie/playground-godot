@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Webcam-to-Godot UDP pose bridge using OpenCV and MediaPipe PoseLandmarker.
+
+Streams normalized (0..1) mirrored player joint coordinates over UDP JSON to
+Godot 4 (either locally via HDMI or over LAN to a Google TV).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import sys
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+    "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+)
+DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "pose_landmarker_lite.task"
+
+# MediaPipe PoseLandmark indices
+NOSE = 0
+LEFT_WRIST = 15
+RIGHT_WRIST = 16
+LEFT_INDEX = 19
+RIGHT_INDEX = 20
+LEFT_KNEE = 25
+RIGHT_KNEE = 26
+LEFT_ANKLE = 27
+RIGHT_ANKLE = 28
+
+
+def clamp01(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
+def ensure_model(model_path: Path = DEFAULT_MODEL_PATH) -> Path:
+    """Download the MediaPipe PoseLandmarker lite model if missing."""
+    if model_path.exists() and model_path.stat().st_size > 100_000:
+        return model_path
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"[vision_bridge] Downloading pose model to {model_path} ...")
+    urllib.request.urlretrieve(MODEL_URL, str(model_path))
+    print("[vision_bridge] Model ready.")
+    return model_path
+
+
+def _pick_point(
+    landmarks: list[Any],
+    primary_idx: int,
+    fallback_idx: int | None,
+    mirror_x: bool,
+    min_vis: float = 0.25,
+) -> list[float] | None:
+    """Pick a visible landmark and return [x, y] normalized 0..1."""
+    for idx in (primary_idx, fallback_idx):
+        if idx is None or idx >= len(landmarks):
+            continue
+        lm = landmarks[idx]
+        vis = getattr(lm, "visibility", 1.0)
+        if vis is not None and vis < min_vis:
+            continue
+        x = 1.0 - float(lm.x) if mirror_x else float(lm.x)
+        y = float(lm.y)
+        return [round(clamp01(x), 4), round(clamp01(y), 4)]
+    return None
+
+
+def extract_players(
+    pose_landmarks_list: list[list[Any]],
+    mirror_x: bool = True,
+    max_players: int = 2,
+) -> list[dict[str, Any]]:
+    """Convert MediaPipe pose landmarks into sorted player joint dicts."""
+    raw_players: list[dict[str, Any]] = []
+    for landmarks in pose_landmarks_list:
+        head = _pick_point(landmarks, NOSE, None, mirror_x, min_vis=0.15)
+        # Note: when mirrored, MediaPipe's LEFT_WRIST is visually on the right
+        # side of the mirrored TV image, which matches the kid's actual left hand
+        # from their perspective facing the TV.
+        left_hand = _pick_point(landmarks, LEFT_INDEX, LEFT_WRIST, mirror_x)
+        right_hand = _pick_point(landmarks, RIGHT_INDEX, RIGHT_WRIST, mirror_x)
+        left_foot = _pick_point(landmarks, LEFT_ANKLE, LEFT_KNEE, mirror_x)
+        right_foot = _pick_point(landmarks, RIGHT_ANKLE, RIGHT_KNEE, mirror_x)
+
+        anchor_x = 0.5
+        if head is not None:
+            anchor_x = head[0]
+        elif left_hand is not None and right_hand is not None:
+            anchor_x = 0.5 * (left_hand[0] + right_hand[0])
+
+        raw_players.append(
+            {
+                "_anchor_x": anchor_x,
+                "head": head,
+                "left_hand": left_hand,
+                "right_hand": right_hand,
+                "left_foot": left_foot,
+                "right_foot": right_foot,
+            }
+        )
+
+    raw_players.sort(key=lambda p: p["_anchor_x"])
+    players: list[dict[str, Any]] = []
+    for idx, p in enumerate(raw_players[:max_players]):
+        p.pop("_anchor_x", None)
+        p["id"] = idx
+        players.append(p)
+    return players
+
+
+class PoseSmoother:
+    """Per-player exponential moving average (EMA) smoother."""
+
+    def __init__(self, alpha: float = 0.45) -> None:
+        self.alpha = max(0.05, min(1.0, alpha))
+        self._state: dict[int, dict[str, list[float]]] = {}
+
+    def smooth(self, players: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        active_ids = {p["id"] for p in players}
+        for stale_id in list(self._state.keys()):
+            if stale_id not in active_ids:
+                del self._state[stale_id]
+
+        smoothed: list[dict[str, Any]] = []
+        for p in players:
+            pid = p["id"]
+            prev = self._state.setdefault(pid, {})
+            out: dict[str, Any] = {"id": pid}
+            for joint in ("head", "left_hand", "right_hand", "left_foot", "right_foot"):
+                val = p.get(joint)
+                if val is None:
+                    out[joint] = None
+                    continue
+                if joint in prev:
+                    px, py = prev[joint]
+                    nx = self.alpha * val[0] + (1.0 - self.alpha) * px
+                    ny = self.alpha * val[1] + (1.0 - self.alpha) * py
+                    pt = [round(nx, 4), round(ny, 4)]
+                else:
+                    pt = [round(val[0], 4), round(val[1], 4)]
+                prev[joint] = pt
+                out[joint] = pt
+            smoothed.append(out)
+        return smoothed
+
+
+def build_packet(players: list[dict[str, Any]], timestamp_ms: int) -> bytes:
+    """Serialize player poses into compact UTF-8 JSON for UDP."""
+    payload = {"t": int(timestamp_ms), "players": players}
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
+def run_bridge(args: argparse.Namespace) -> int:
+    import cv2
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions
+    from mediapipe.tasks.python import vision
+
+    model_path = ensure_model(Path(args.model))
+
+    options = vision.PoseLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(model_path)),
+        running_mode=vision.RunningMode.VIDEO,
+        num_poses=args.players,
+        min_pose_detection_confidence=0.45,
+        min_pose_presence_confidence=0.45,
+        min_tracking_confidence=0.45,
+    )
+
+    cap = cv2.VideoCapture(args.camera)
+    if not cap.isOpened():
+        print(f"[vision_bridge] ERROR: Could not open camera index {args.camera}", file=sys.stderr)
+        return 1
+
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
+    cap.set(cv2.CAP_PROP_FPS, 60)
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    target = (args.host, args.port)
+    smoother = PoseSmoother(alpha=args.smooth)
+    mirror_x = not args.no_mirror
+
+    print(
+        f"[vision_bridge] Streaming camera {args.camera} -> udp://{args.host}:{args.port} "
+        f"(players={args.players}, mirror={mirror_x})"
+    )
+
+    start_ns = time.monotonic_ns()
+    last_fps_t = time.monotonic()
+    frames = 0
+    fps = 0.0
+
+    with vision.PoseLandmarker.create_from_options(options) as landmarker:
+        while True:
+            ok, frame_bgr = cap.read()
+            if not ok:
+                time.sleep(0.01)
+                continue
+
+            ts_ms = max(1, (time.monotonic_ns() - start_ns) // 1_000_000)
+            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+            result = landmarker.detect_for_video(mp_image, ts_ms)
+
+            players = extract_players(
+                result.pose_landmarks or [],
+                mirror_x=mirror_x,
+                max_players=args.players,
+            )
+            players = smoother.smooth(players)
+            sock.sendto(build_packet(players, ts_ms), target)
+
+            frames += 1
+            now = time.monotonic()
+            if now - last_fps_t >= 1.0:
+                fps = frames / (now - last_fps_t)
+                frames = 0
+                last_fps_t = now
+
+            if not args.no_preview:
+                disp = cv2.flip(frame_bgr, 1) if mirror_x else frame_bgr.copy()
+                h, w = disp.shape[:2]
+                colors = [(255, 200, 40), (200, 90, 255)]
+                for p in players:
+                    color = colors[p["id"] % len(colors)]
+                    for joint in ("head", "left_hand", "right_hand", "left_foot", "right_foot"):
+                        pt = p.get(joint)
+                        if pt is None:
+                            continue
+                        cx, cy = int(pt[0] * w), int(pt[1] * h)
+                        radius = 12 if "hand" in joint else 9
+                        cv2.circle(disp, (cx, cy), radius, color, -1)
+                        cv2.circle(disp, (cx, cy), radius + 2, (255, 255, 255), 2)
+                cv2.putText(
+                    disp,
+                    f"Playground Vision | {fps:.1f} FPS | Players: {len(players)} -> {args.host}:{args.port}",
+                    (12, 28),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.62,
+                    (240, 248, 255),
+                    2,
+                )
+                cv2.imshow("Living Room Playground - Vision Bridge (Q to quit)", disp)
+                if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
+                    break
+
+    cap.release()
+    cv2.destroyAllWindows()
+    sock.close()
+    return 0
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Webcam pose tracker -> Godot UDP bridge")
+    parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
+    parser.add_argument("--host", default="127.0.0.1", help="Target IP (127.0.0.1 or Google TV IP)")
+    parser.add_argument("--port", type=int, default=4242, help="UDP port (default: 4242)")
+    parser.add_argument("--players", type=int, default=2, help="Max simultaneous players (default: 2)")
+    parser.add_argument("--width", type=int, default=640, help="Capture width (default: 640)")
+    parser.add_argument("--height", type=int, default=360, help="Capture height (default: 360)")
+    parser.add_argument("--smooth", type=float, default=0.45, help="EMA smoothing alpha 0.05..1.0")
+    parser.add_argument("--no-mirror", action="store_true", help="Disable horizontal mirroring")
+    parser.add_argument("--no-preview", action="store_true", help="Run headless without preview window")
+    parser.add_argument("--model", default=str(DEFAULT_MODEL_PATH), help="Path to .task pose model")
+    return parser.parse_args(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_bridge(parse_args()))
