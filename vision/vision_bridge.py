@@ -26,10 +26,14 @@ DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "pose_landmark
 
 # MediaPipe PoseLandmark indices
 NOSE = 0
+LEFT_ELBOW = 13
+RIGHT_ELBOW = 14
 LEFT_WRIST = 15
 RIGHT_WRIST = 16
 LEFT_INDEX = 19
 RIGHT_INDEX = 20
+LEFT_HIP = 23
+RIGHT_HIP = 24
 LEFT_KNEE = 25
 RIGHT_KNEE = 26
 LEFT_ANKLE = 27
@@ -53,14 +57,13 @@ def ensure_model(model_path: Path = DEFAULT_MODEL_PATH) -> Path:
 
 def _pick_point(
     landmarks: list[Any],
-    primary_idx: int,
-    fallback_idx: int | None,
+    indices: tuple[int, ...],
     mirror_x: bool,
-    min_vis: float = 0.25,
+    min_vis: float = 0.10,
 ) -> list[float] | None:
-    """Pick a visible landmark and return [x, y] normalized 0..1."""
-    for idx in (primary_idx, fallback_idx):
-        if idx is None or idx >= len(landmarks):
+    """Pick the first visible landmark from priority indices and return [x, y] 0..1."""
+    for idx in indices:
+        if idx >= len(landmarks):
             continue
         lm = landmarks[idx]
         vis = getattr(lm, "visibility", 1.0)
@@ -80,14 +83,11 @@ def extract_players(
     """Convert MediaPipe pose landmarks into sorted player joint dicts."""
     raw_players: list[dict[str, Any]] = []
     for landmarks in pose_landmarks_list:
-        head = _pick_point(landmarks, NOSE, None, mirror_x, min_vis=0.15)
-        # Note: when mirrored, MediaPipe's LEFT_WRIST is visually on the right
-        # side of the mirrored TV image, which matches the kid's actual left hand
-        # from their perspective facing the TV.
-        left_hand = _pick_point(landmarks, LEFT_INDEX, LEFT_WRIST, mirror_x)
-        right_hand = _pick_point(landmarks, RIGHT_INDEX, RIGHT_WRIST, mirror_x)
-        left_foot = _pick_point(landmarks, LEFT_ANKLE, LEFT_KNEE, mirror_x)
-        right_foot = _pick_point(landmarks, RIGHT_ANKLE, RIGHT_KNEE, mirror_x)
+        head = _pick_point(landmarks, (NOSE,), mirror_x, min_vis=0.05)
+        left_hand = _pick_point(landmarks, (LEFT_INDEX, LEFT_WRIST, LEFT_ELBOW), mirror_x)
+        right_hand = _pick_point(landmarks, (RIGHT_INDEX, RIGHT_WRIST, RIGHT_ELBOW), mirror_x)
+        left_foot = _pick_point(landmarks, (LEFT_ANKLE, LEFT_KNEE, LEFT_HIP), mirror_x)
+        right_foot = _pick_point(landmarks, (RIGHT_ANKLE, RIGHT_KNEE, RIGHT_HIP), mirror_x)
 
         anchor_x = 0.5
         if head is not None:
@@ -157,6 +157,7 @@ class PoseSmoother:
         self._state: dict[int, dict[str, list[float]]] = {}
         self._dstate: dict[int, dict[str, list[float]]] = {}
         self._hold: dict[int, dict[str, int]] = {}
+        self._player_hold: dict[int, int] = {}
         self._anchors: dict[int, float] = {}
         self._last_t: float | None = None
 
@@ -170,6 +171,19 @@ class PoseSmoother:
         dt = (t - self._last_t) if self._last_t is not None else (1.0 / 30.0)
         dt = max(0.005, min(0.15, dt))
         self._last_t = t
+
+        # Hold last known players for up to 5 frames if PoseLandmarker briefly drops a kid
+        if not players and self._state:
+            held_players: list[dict[str, Any]] = []
+            for pid in sorted(list(self._state.keys())):
+                if self._player_hold.get(pid, 0) < 5:
+                    self._player_hold[pid] = self._player_hold.get(pid, 0) + 1
+                    held = {"id": pid}
+                    for j in ("head", "left_hand", "right_hand", "left_foot", "right_foot"):
+                        held[j] = self._state[pid].get(j)
+                    held_players.append(held)
+            if held_players:
+                return held_players
 
         if len(players) == 2 and len(self._anchors) == 2 and 0 in self._anchors and 1 in self._anchors:
             a0 = (players[0].get("head") or [0.5])[0]
@@ -186,12 +200,14 @@ class PoseSmoother:
                 del self._state[stale_id]
                 self._dstate.pop(stale_id, None)
                 self._hold.pop(stale_id, None)
+                self._player_hold.pop(stale_id, None)
                 self._anchors.pop(stale_id, None)
 
         smoothed: list[dict[str, Any]] = []
         a_d = self._alpha_for(self.d_cutoff, dt)
         for p in players:
             pid = p["id"]
+            self._player_hold[pid] = 0
             prev = self._state.setdefault(pid, {})
             dprev = self._dstate.setdefault(pid, {})
             holds = self._hold.setdefault(pid, {})
@@ -265,9 +281,9 @@ def run_bridge(args: argparse.Namespace) -> int:
         base_options=BaseOptions(model_asset_path=str(model_path)),
         running_mode=vision.RunningMode.VIDEO,
         num_poses=args.players,
-        min_pose_detection_confidence=0.45,
-        min_pose_presence_confidence=0.45,
-        min_tracking_confidence=0.45,
+        min_pose_detection_confidence=0.25,
+        min_pose_presence_confidence=0.25,
+        min_tracking_confidence=0.25,
     )
 
     cap = cv2.VideoCapture(args.camera)
@@ -308,6 +324,9 @@ def run_bridge(args: argparse.Namespace) -> int:
                 continue
 
             ts_ms = max(1, (time.monotonic_ns() - start_ns) // 1_000_000)
+            # Lift brightness automatically in dim living rooms for better kid pose detection
+            if float(frame_bgr.mean()) < 95.0:
+                frame_bgr = cv2.convertScaleAbs(frame_bgr, alpha=1.35, beta=24)
             frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
             result = landmarker.detect_for_video(mp_image, ts_ms)

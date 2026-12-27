@@ -7,6 +7,7 @@ import unittest
 from types import SimpleNamespace
 
 from vision_bridge import (
+    LEFT_ELBOW,
     LEFT_INDEX,
     LEFT_KNEE,
     NOSE,
@@ -58,6 +59,20 @@ class VisionBridgeTests(unittest.TestCase):
         out2 = smoother.smooth(frame2)
         self.assertEqual(out1[0]["head"], [0.2, 0.2])
         self.assertLess(out2[0]["head"][0], 0.203)
+
+    def test_elbow_fallback_and_player_hold(self) -> None:
+        p = _blank_pose()
+        p[NOSE] = SimpleNamespace(x=0.5, y=0.3, visibility=0.3)
+        p[LEFT_ELBOW] = SimpleNamespace(x=0.6, y=0.5, visibility=0.25)
+        players = extract_players([p], mirror_x=True)
+        self.assertEqual(len(players), 1)
+        self.assertAlmostEqual(players[0]["left_hand"][0], 0.4, places=3)
+
+        smoother = PoseSmoother()
+        smoother.smooth(players, now_sec=1.0)
+        # Brief 1-frame total drop should hold player instead of disappearing
+        held = smoother.smooth([], now_sec=1.033)
+        self.assertEqual(len(held), 1)
 
     def test_build_packet_valid_json(self) -> None:
         pkt = build_packet([{"id": 0, "head": [0.5, 0.2]}], timestamp_ms=1234)

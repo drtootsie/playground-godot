@@ -247,11 +247,7 @@ func needs_step_back() -> bool:
 		return false
 	for p in players:
 		var head: Variant = p.get("head", null)
-		var lf: Variant = p.get("left_foot", null)
-		var rf: Variant = p.get("right_foot", null)
-		if head is Vector2 and (head as Vector2).y < 0.14:
-			return true
-		if head is Vector2 and lf == null and rf == null:
+		if head is Vector2 and (head as Vector2).y < 0.10:
 			return true
 	return false
 
