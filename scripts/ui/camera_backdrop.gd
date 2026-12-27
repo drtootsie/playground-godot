@@ -51,6 +51,11 @@ static func draw_player_halos(ci: CanvasItem, vp: Vector2) -> void:
 				ci.draw_circle(jp, 14.0, Color(col.r, col.g, col.b, 0.35))
 				ci.draw_circle(jp, 7.0, col)
 
+	if MotionBridge.needs_step_back():
+		var banner := Rect2(Vector2(vp.x * 0.5 - 230, vp.y - 68), Vector2(460, 42))
+		ci.draw_rect(banner, Color(0.95, 0.45, 0.12, 0.90))
+		ci.draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 205, vp.y - 40), "STEP BACK SO WE CAN SEE YOUR FEET!", HORIZONTAL_ALIGNMENT_CENTER, 410, 18, Color.WHITE)
+
 
 static func _draw_hat(ci: CanvasItem, head: Vector2, hat: String, col: Color) -> void:
 	match hat:

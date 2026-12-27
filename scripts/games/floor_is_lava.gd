@@ -12,6 +12,7 @@ var _hearts: int = 3
 var _game_over: bool = false
 var _paused: bool = false
 var _frozen_waves: int = 0
+var _jump_coyote: float = 0.0
 var _shake: float = 0.0
 var _time_acc: float = 0.0
 
@@ -147,7 +148,12 @@ func _process(delta: float) -> void:
 	var vp := get_viewport_rect().size
 	_time_acc += delta
 	_shake = maxf(0.0, _shake - delta * 24.0)
+	_jump_coyote = maxf(0.0, _jump_coyote - delta)
 	_phase_timer -= delta
+
+	for p in _get_player_feet_or_cursors(vp):
+		if (p["pos"] as Vector2).y < vp.y * 0.64:
+			_jump_coyote = 0.22
 
 	if _phase_timer <= 0.0:
 		_advance_lava_phase(vp)
@@ -238,8 +244,8 @@ func _check_player_lava_hits(vp: Vector2) -> void:
 	var positions := _get_player_feet_or_cursors(vp)
 	for p in positions:
 		var pos: Vector2 = p["pos"]
-		if pos.y < safe_height:
-			continue # Jumped high!
+		if pos.y < safe_height or _jump_coyote > 0.0:
+			continue # Jumped high (or within 0.22s coyote window)!
 		var lane_idx := clampi(int(pos.x / lane_w), 0, 2)
 		if _lanes[lane_idx]["state"] == "lava":
 			any_hit = true

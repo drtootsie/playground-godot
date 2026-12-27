@@ -12,6 +12,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -114,19 +115,62 @@ def extract_players(
     return players
 
 
-class PoseSmoother:
-    """Adaptive One-Euro style smoother with deadzone, 2-frame hold, and ID stability."""
+class LatestFrameGrabber:
+    """Dedicated capture thread that discards stale USB frames for minimal latency."""
 
-    def __init__(self, alpha: float = 0.45) -> None:
-        self.min_alpha = max(0.08, min(0.5, alpha * 0.25))
-        self.max_alpha = 0.88
-        self.deadzone = 0.006
+    def __init__(self, cap: Any) -> None:
+        self._cap = cap
+        self._lock = threading.Lock()
+        self._frame: Any = None
+        self._running = True
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while self._running:
+            ok, frame = self._cap.read()
+            if ok:
+                with self._lock:
+                    self._frame = frame
+            else:
+                time.sleep(0.005)
+
+    def read_latest(self) -> Any:
+        with self._lock:
+            frame = self._frame
+            self._frame = None
+            return frame
+
+    def stop(self) -> None:
+        self._running = False
+        self._thread.join(timeout=1.0)
+
+
+class PoseSmoother:
+    """True 1-Euro adaptive filter with deadzone, 2-frame hold, and ID stability."""
+
+    def __init__(self, alpha: float = 0.45, min_cutoff: float = 1.4, beta: float = 0.08, d_cutoff: float = 1.0) -> None:
+        self.min_cutoff = max(0.4, min_cutoff * (alpha / 0.45))
+        self.beta = beta
+        self.d_cutoff = d_cutoff
+        self.deadzone = 0.005
         self._state: dict[int, dict[str, list[float]]] = {}
+        self._dstate: dict[int, dict[str, list[float]]] = {}
         self._hold: dict[int, dict[str, int]] = {}
         self._anchors: dict[int, float] = {}
+        self._last_t: float | None = None
 
-    def smooth(self, players: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        # Match incoming players to previous anchors to prevent P1/P2 color swaps
+    @staticmethod
+    def _alpha_for(cutoff: float, dt: float) -> float:
+        tau = 1.0 / (2.0 * 3.14159265 * max(0.01, cutoff))
+        return 1.0 / (1.0 + tau / max(0.001, dt))
+
+    def smooth(self, players: list[dict[str, Any]], now_sec: float | None = None) -> list[dict[str, Any]]:
+        t = time.monotonic() if now_sec is None else now_sec
+        dt = (t - self._last_t) if self._last_t is not None else (1.0 / 30.0)
+        dt = max(0.005, min(0.15, dt))
+        self._last_t = t
+
         if len(players) == 2 and len(self._anchors) == 2 and 0 in self._anchors and 1 in self._anchors:
             a0 = (players[0].get("head") or [0.5])[0]
             a1 = (players[1].get("head") or [0.5])[0]
@@ -140,13 +184,16 @@ class PoseSmoother:
         for stale_id in list(self._state.keys()):
             if stale_id not in active_ids:
                 del self._state[stale_id]
+                self._dstate.pop(stale_id, None)
                 self._hold.pop(stale_id, None)
                 self._anchors.pop(stale_id, None)
 
         smoothed: list[dict[str, Any]] = []
+        a_d = self._alpha_for(self.d_cutoff, dt)
         for p in players:
             pid = p["id"]
             prev = self._state.setdefault(pid, {})
+            dprev = self._dstate.setdefault(pid, {})
             holds = self._hold.setdefault(pid, {})
             out: dict[str, Any] = {"id": pid}
             if p.get("head") is not None:
@@ -154,7 +201,6 @@ class PoseSmoother:
             for joint in ("head", "left_hand", "right_hand", "left_foot", "right_foot"):
                 val = p.get(joint)
                 if val is None:
-                    # Hold last known joint for up to 2 frames to eliminate flicker
                     if joint in prev and holds.get(joint, 0) < 2:
                         holds[joint] = holds.get(joint, 0) + 1
                         out[joint] = prev[joint]
@@ -164,15 +210,25 @@ class PoseSmoother:
                 holds[joint] = 0
                 if joint in prev:
                     px, py = prev[joint]
-                    speed = ((val[0] - px) ** 2 + (val[1] - py) ** 2) ** 0.5
-                    if speed < self.deadzone:
+                    raw_dx = (val[0] - px) / dt
+                    raw_dy = (val[1] - py) / dt
+                    pdx, pdy = dprev.get(joint, [0.0, 0.0])
+                    edx = a_d * raw_dx + (1.0 - a_d) * pdx
+                    edy = a_d * raw_dy + (1.0 - a_d) * pdy
+                    dprev[joint] = [edx, edy]
+
+                    disp = ((val[0] - px) ** 2 + (val[1] - py) ** 2) ** 0.5
+                    if disp < self.deadzone:
                         out[joint] = prev[joint]
                         continue
-                    dyn_alpha = min(self.max_alpha, self.min_alpha + (speed - self.deadzone) * 10.0)
-                    nx = dyn_alpha * val[0] + (1.0 - dyn_alpha) * px
-                    ny = dyn_alpha * val[1] + (1.0 - dyn_alpha) * py
+                    speed = (edx * edx + edy * edy) ** 0.5
+                    cutoff = self.min_cutoff + self.beta * speed
+                    a = self._alpha_for(cutoff, dt)
+                    nx = a * val[0] + (1.0 - a) * px
+                    ny = a * val[1] + (1.0 - a) * py
                     pt = [round(nx, 4), round(ny, 4)]
                 else:
+                    dprev[joint] = [0.0, 0.0]
                     pt = [round(val[0], 4), round(val[1], 4)]
                 prev[joint] = pt
                 out[joint] = pt
@@ -243,11 +299,12 @@ def run_bridge(args: argparse.Namespace) -> int:
     frames = 0
     fps = 0.0
 
+    grabber = LatestFrameGrabber(cap)
     with vision.PoseLandmarker.create_from_options(options) as landmarker:
         while True:
-            ok, frame_bgr = cap.read()
-            if not ok:
-                time.sleep(0.01)
+            frame_bgr = grabber.read_latest()
+            if frame_bgr is None:
+                time.sleep(0.004)
                 continue
 
             ts_ms = max(1, (time.monotonic_ns() - start_ns) // 1_000_000)
@@ -305,6 +362,7 @@ def run_bridge(args: argparse.Namespace) -> int:
                 if cv2.waitKey(1) & 0xFF in (ord("q"), 27):
                     break
 
+    grabber.stop()
     cap.release()
     cv2.destroyAllWindows()
     sock.close()

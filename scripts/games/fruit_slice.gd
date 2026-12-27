@@ -218,7 +218,7 @@ func _spawn_wave(vp: Vector2) -> void:
 
 
 func _update_trails(vp: Vector2) -> void:
-	var hands := MotionBridge.get_hand_pointers(vp)
+	var hands := MotionBridge.get_hand_pointers(vp, 0.025)
 	var seen_keys := {}
 	for h in hands:
 		var key := "%d_%s" % [h["player_id"], h["joint"]]
@@ -245,7 +245,7 @@ func _check_slice_segment(a: Vector2, b: Vector2) -> void:
 	for i in range(_fruits.size() - 1, -1, -1):
 		var f: Dictionary = _fruits[i]
 		var closest := Geometry2D.get_closest_point_to_segment(f["pos"], a, b)
-		if closest.distance_to(f["pos"]) <= float(f["radius"]) + 10.0:
+		if closest.distance_to(f["pos"]) <= float(f["radius"]) + 16.0:
 			_fruits.remove_at(i)
 			if f["bomb"]:
 				_on_bomb_hit(f["pos"])

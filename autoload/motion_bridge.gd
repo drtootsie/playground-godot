@@ -239,7 +239,21 @@ func get_player_count_detected() -> int:
 	return players.size() if camera_connected else GameState.player_count
 
 
-func get_hand_pointers(viewport_size: Vector2) -> Array[Dictionary]:
+func needs_step_back() -> bool:
+	if not camera_connected or players.is_empty():
+		return false
+	for p in players:
+		var head: Variant = p.get("head", null)
+		var lf: Variant = p.get("left_foot", null)
+		var rf: Variant = p.get("right_foot", null)
+		if head is Vector2 and (head as Vector2).y < 0.14:
+			return true
+		if head is Vector2 and lf == null and rf == null:
+			return true
+	return false
+
+
+func get_hand_pointers(viewport_size: Vector2, predict_sec: float = 0.0) -> Array[Dictionary]:
 	"""Returns [{player_id, pos, vel, label}] in viewport pixel coordinates."""
 	var out: Array[Dictionary] = []
 	if camera_connected and not players.is_empty():
@@ -250,11 +264,15 @@ func get_hand_pointers(viewport_size: Vector2) -> Array[Dictionary]:
 				var pt: Variant = p.get(joint, null)
 				if pt is Vector2:
 					var vel_norm: Vector2 = p.get(joint + "_vel", Vector2.ZERO)
+					var px_pos := Vector2(pt.x * viewport_size.x, pt.y * viewport_size.y)
+					var px_vel := Vector2(vel_norm.x * viewport_size.x, vel_norm.y * viewport_size.y)
+					if predict_sec > 0.0:
+						px_pos += px_vel.limit_length(1800.0) * predict_sec
 					out.append({
 						"player_id": i,
 						"joint": joint,
-						"pos": Vector2(pt.x * viewport_size.x, pt.y * viewport_size.y),
-						"vel": Vector2(vel_norm.x * viewport_size.x, vel_norm.y * viewport_size.y),
+						"pos": px_pos,
+						"vel": px_vel,
 					})
 		return out
 
