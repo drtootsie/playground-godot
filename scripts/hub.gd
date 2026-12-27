@@ -1,7 +1,7 @@
 extends Control
 
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
-const GAME_ORDER := ["fruit_slice", "keepy_uppy", "star_catcher", "floor_is_lava", "pup_rescue", "freeze_dance"]
+const GAME_ORDER := ["fruit_slice", "keepy_uppy", "star_catcher", "floor_is_lava", "pup_rescue", "freeze_dance", "critter_pop", "jungle_dash"]
 const HOVER_LAUNCH_TIME := 0.95
 
 var _cards: Dictionary = {}
@@ -142,12 +142,12 @@ func _build_ui() -> void:
 
 	_header_buttons = [_player_btn, _trophy_btn, _settings_btn]
 
-	# Spacious 5-Game Grid (3 columns x 2 rows)
+	# Spacious 8-Game Grid (4 columns x 2 rows)
 	var grid := GridContainer.new()
-	grid.columns = 3
+	grid.columns = 4
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 24)
-	grid.add_theme_constant_override("v_separation", 24)
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 18)
 	root_vbox.add_child(grid)
 
 	for i in range(GAME_ORDER.size()):
@@ -205,7 +205,7 @@ func _create_game_card(game_id: String) -> Button:
 	var btn := Button.new()
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(310, 225)
+	btn.custom_minimum_size = Vector2(240, 215)
 
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.11, 0.14, 0.27, 0.84)
@@ -264,7 +264,7 @@ func _create_game_card(game_id: String) -> Button:
 
 	var title := Label.new()
 	title.text = meta["title"]
-	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(title)
 
@@ -529,6 +529,15 @@ func _draw_single_card_art(ci: Control, game_id: String) -> void:
 			ci.draw_circle(c + Vector2(0, -14), 7.0, Color(1.0, 0.24, 0.24))
 			ci.draw_circle(c + Vector2(0, 2), 7.0, Color(1.0, 0.84, 0.20))
 			ci.draw_circle(c + Vector2(0, 18), 7.0, Color(0.28, 0.94, 0.52))
+		"critter_pop":
+			ci.draw_circle(c, 22, Color(0.76, 0.52, 0.34))
+			ci.draw_circle(c + Vector2(-12, -18), 7.5, Color(0.76, 0.52, 0.34))
+			ci.draw_circle(c + Vector2(12, -18), 7.5, Color(0.76, 0.52, 0.34))
+			ci.draw_circle(c + Vector2(0, 4), 5.0, Color(1.0, 0.45, 0.62))
+		"jungle_dash":
+			ci.draw_rect(Rect2(c + Vector2(-28, 12), Vector2(56, 12)), Color(0.24, 0.72, 0.34))
+			ci.draw_circle(c + Vector2(-6, -4), 14, Color(0.28, 0.88, 1.0))
+			ci.draw_rect(Rect2(c + Vector2(12, -2), Vector2(14, 16)), Color(0.55, 0.34, 0.18))
 
 
 func _draw_star_on(ci: Control, center: Vector2, outer_r: float, inner_r: float, col: Color) -> void:

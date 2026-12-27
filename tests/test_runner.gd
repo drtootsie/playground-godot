@@ -28,6 +28,8 @@ func _run_all() -> void:
 		"res://scenes/games/floor_is_lava.tscn",
 		"res://scenes/games/pup_rescue.tscn",
 		"res://scenes/games/freeze_dance.tscn",
+		"res://scenes/games/critter_pop.tscn",
+		"res://scenes/games/jungle_dash.tscn",
 	]:
 		var packed := ResourceLoader.load(path) as PackedScene
 		_assert(packed != null, "Load PackedScene: " + path)

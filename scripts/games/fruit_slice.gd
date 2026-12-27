@@ -419,9 +419,11 @@ func _draw() -> void:
 		if pts.size() < 2:
 			continue
 		var pid := int(key.split("_")[0])
-		var col: Color = PLAYER_COLORS[pid % PLAYER_COLORS.size()]
+		var base_col: Color = PLAYER_COLORS[pid % PLAYER_COLORS.size()]
+		var rainbow := (_score >= 80 or _frenzy_timer > 0.0)
 		for idx in range(1, pts.size()):
 			var w := lerpf(3.0, 14.0, float(idx) / float(pts.size()))
+			var col := Color.from_hsv(fmod(Time.get_ticks_msec() * 0.002 + float(idx) * 0.09, 1.0), 0.9, 1.0) if rainbow else base_col
 			draw_line(pts[idx - 1], pts[idx], Color(col.r, col.g, col.b, 0.85), w, true)
 		draw_circle(pts[-1], 10.0, Color.WHITE)
 

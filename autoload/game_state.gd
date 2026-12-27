@@ -45,6 +45,20 @@ const GAME_META := {
 		"accent": Color(0.32, 0.94, 0.56),
 		"badge": "FREEZE DANCE",
 	},
+	"critter_pop": {
+		"title": "Critter Pop",
+		"subtitle": "Bonk pop-up critters & dodge spiky hedgehogs!",
+		"scene": "res://scenes/games/critter_pop.tscn",
+		"accent": Color(0.95, 0.62, 0.30),
+		"badge": "TODDLER FRIENDLY",
+	},
+	"jungle_dash": {
+		"title": "Jungle Dash",
+		"subtitle": "Run in place, jump logs & duck low vines!",
+		"scene": "res://scenes/games/jungle_dash.tscn",
+		"accent": Color(0.38, 0.92, 0.44),
+		"badge": "RUN + JUMP + DUCK",
+	},
 }
 
 const TROPHY_META := {
@@ -54,6 +68,8 @@ const TROPHY_META := {
 	"lava_jumper": {"title": "Lava Jumper", "desc": "Survive Wave 4 in Floor Is Lava"},
 	"chief_pup": {"title": "Chief Rescue Pup", "desc": "Score 150+ in Pup Rescue"},
 	"freeze_master": {"title": "Statue Star", "desc": "Score 150+ in Red Light Green Light"},
+	"critter_champ": {"title": "Critter Champ", "desc": "Score 100+ in Critter Pop"},
+	"jungle_runner": {"title": "Jungle Dasher", "desc": "Score 150+ in Jungle Dash"},
 	"teamwork": {"title": "Teamwork!", "desc": "Play a game in 2-Player mode"},
 }
 
@@ -86,6 +102,8 @@ var high_scores: Dictionary = {
 	"floor_is_lava": 0,
 	"pup_rescue": 0,
 	"freeze_dance": 0,
+	"critter_pop": 0,
+	"jungle_dash": 0,
 }
 var trophies: Dictionary = {}
 
@@ -198,6 +216,10 @@ func record_score(game_id: String, score: int, best_streak: int = 0) -> bool:
 		unlock_trophy("chief_pup")
 	elif game_id == "freeze_dance" and score >= 150:
 		unlock_trophy("freeze_master")
+	elif game_id == "critter_pop" and score >= 100:
+		unlock_trophy("critter_champ")
+	elif game_id == "jungle_dash" and score >= 150:
+		unlock_trophy("jungle_runner")
 	save_data()
 	return last_is_new_best
 
