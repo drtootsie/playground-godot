@@ -260,6 +260,58 @@ class PoseSmoother:
         return smoothed
 
 
+def compute_roi(players: list[dict[str, Any]], w: int, h: int, pad: float = 0.22) -> tuple[int, int, int, int] | None:
+    """Compute a padded 16:9 pixel ROI around detected players for sharper kid tracking."""
+    xs: list[float] = []
+    ys: list[float] = []
+    for p in players:
+        for j in ("head", "left_hand", "right_hand", "left_foot", "right_foot"):
+            pt = p.get(j)
+            if pt is not None:
+                xs.append(float(pt[0]))
+                ys.append(float(pt[1]))
+    if len(xs) < 2:
+        return None
+    min_x, max_x = max(0.0, min(xs) - pad), min(1.0, max(xs) + pad)
+    min_y, max_y = max(0.0, min(ys) - pad), min(1.0, max(ys) + pad)
+    span_x = max_x - min_x
+    span_y = max_y - min_y
+    if span_x > 0.78 and span_y > 0.78:
+        return None
+    cx, cy = 0.5 * (min_x + max_x), 0.5 * (min_y + max_y)
+    half = max(0.28, 0.5 * max(span_x, span_y))
+    x0 = max(0, int((cx - half) * w))
+    y0 = max(0, int((cy - half) * h))
+    x1 = min(w, int((cx + half) * w))
+    y1 = min(h, int((cy + half) * h))
+    if (x1 - x0) < 160 or (y1 - y0) < 90:
+        return None
+    return (x0, y0, x1, y1)
+
+
+def remap_players_from_roi(
+    players: list[dict[str, Any]],
+    roi: tuple[int, int, int, int],
+    full_w: int,
+    full_h: int,
+    mirror_x: bool,
+) -> list[dict[str, Any]]:
+    """Map normalized ROI coordinates back to full-frame 0..1 coordinates."""
+    x0, y0, x1, y1 = roi
+    rw, rh = float(x1 - x0), float(y1 - y0)
+    for p in players:
+        for j in ("head", "left_hand", "right_hand", "left_foot", "right_foot"):
+            pt = p.get(j)
+            if pt is None:
+                continue
+            raw_rx = (1.0 - pt[0]) if mirror_x else pt[0]
+            full_x = (x0 + raw_rx * rw) / float(full_w)
+            full_y = (y0 + pt[1] * rh) / float(full_h)
+            out_x = (1.0 - full_x) if mirror_x else full_x
+            p[j] = [round(clamp01(out_x), 4), round(clamp01(full_y), 4)]
+    return players
+
+
 def build_packet(players: list[dict[str, Any]], timestamp_ms: int, low_light: bool = False) -> bytes:
     """Serialize player poses into compact UTF-8 JSON for UDP."""
     payload = {"t": int(timestamp_ms), "low_light": bool(low_light), "players": players}
@@ -351,6 +403,7 @@ def run_bridge(args: argparse.Namespace) -> int:
     fps = 0.0
 
     grabber = LatestFrameGrabber(cap)
+    active_roi: tuple[int, int, int, int] | None = None
     with vision.PoseLandmarker.create_from_options(options) as landmarker:
         while True:
             frame_bgr = grabber.read_latest()
@@ -359,12 +412,19 @@ def run_bridge(args: argparse.Namespace) -> int:
                 continue
 
             ts_ms = max(1, (time.monotonic_ns() - start_ns) // 1_000_000)
+            fh, fw = frame_bgr.shape[:2]
             mean_luma = float(frame_bgr.mean())
             is_low_light = mean_luma < 65.0
-            # Lift brightness automatically in dim living rooms for better kid pose detection
             if mean_luma < 95.0:
                 frame_bgr = cv2.convertScaleAbs(frame_bgr, alpha=1.35, beta=24)
-            frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+
+            infer_bgr = frame_bgr
+            used_roi = active_roi
+            if used_roi is not None:
+                rx0, ry0, rx1, ry1 = used_roi
+                infer_bgr = frame_bgr[ry0:ry1, rx0:rx1]
+
+            frame_rgb = cv2.cvtColor(infer_bgr, cv2.COLOR_BGR2RGB)
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
             result = landmarker.detect_for_video(mp_image, ts_ms)
 
@@ -373,6 +433,12 @@ def run_bridge(args: argparse.Namespace) -> int:
                 mirror_x=mirror_x,
                 max_players=args.players,
             )
+            if used_roi is not None and players:
+                players = remap_players_from_roi(players, used_roi, fw, fh, mirror_x)
+            if not players:
+                active_roi = None
+            else:
+                active_roi = compute_roi(players, fw, fh)
             players = smoother.smooth(players)
             sock.sendto(build_packet(players, ts_ms, low_light=is_low_light), target)
 

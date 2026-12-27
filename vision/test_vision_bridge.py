@@ -16,8 +16,10 @@ from vision_bridge import (
     PoseSmoother,
     apply_virtual_greenscreen,
     build_packet,
+    compute_roi,
     encode_video_frame,
     extract_players,
+    remap_players_from_roi,
 )
 
 
@@ -82,6 +84,14 @@ class VisionBridgeTests(unittest.TestCase):
         mask = SimpleNamespace(numpy_view=lambda: np.zeros((64, 64), dtype=np.float32))
         out = apply_virtual_greenscreen(frame, [mask])
         self.assertLess(int(out.mean()), 60)
+
+    def test_auto_zoom_roi_and_remap(self) -> None:
+        p = [{"id": 0, "head": [0.5, 0.4], "left_hand": [0.45, 0.55], "right_hand": [0.55, 0.55], "left_foot": None, "right_foot": None}]
+        roi = compute_roi(p, 640, 360)
+        self.assertIsNotNone(roi)
+        assert roi is not None
+        remapped = remap_players_from_roi([{"id": 0, "head": [0.5, 0.5]}], roi, 640, 360, mirror_x=True)
+        self.assertAlmostEqual(remapped[0]["head"][0], 0.5, places=1)
 
     def test_build_packet_valid_json(self) -> None:
         pkt = build_packet([{"id": 0, "head": [0.5, 0.2]}], timestamp_ms=1234)
