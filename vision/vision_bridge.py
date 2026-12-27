@@ -260,9 +260,9 @@ class PoseSmoother:
         return smoothed
 
 
-def build_packet(players: list[dict[str, Any]], timestamp_ms: int) -> bytes:
+def build_packet(players: list[dict[str, Any]], timestamp_ms: int, low_light: bool = False) -> bytes:
     """Serialize player poses into compact UTF-8 JSON for UDP."""
-    payload = {"t": int(timestamp_ms), "players": players}
+    payload = {"t": int(timestamp_ms), "low_light": bool(low_light), "players": players}
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
@@ -334,8 +334,10 @@ def run_bridge(args: argparse.Namespace) -> int:
                 continue
 
             ts_ms = max(1, (time.monotonic_ns() - start_ns) // 1_000_000)
+            mean_luma = float(frame_bgr.mean())
+            is_low_light = mean_luma < 65.0
             # Lift brightness automatically in dim living rooms for better kid pose detection
-            if float(frame_bgr.mean()) < 95.0:
+            if mean_luma < 95.0:
                 frame_bgr = cv2.convertScaleAbs(frame_bgr, alpha=1.35, beta=24)
             frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
@@ -347,7 +349,7 @@ def run_bridge(args: argparse.Namespace) -> int:
                 max_players=args.players,
             )
             players = smoother.smooth(players)
-            sock.sendto(build_packet(players, ts_ms), target)
+            sock.sendto(build_packet(players, ts_ms, low_light=is_low_light), target)
 
             now_mono = time.monotonic()
             if send_video and (now_mono - last_video_t) >= video_interval:

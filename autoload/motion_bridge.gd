@@ -12,6 +12,7 @@ var _video_bound: bool = false
 var _last_packet_time: float = -10.0
 var _last_video_time: float = -10.0
 var camera_connected: bool = false
+var low_light_warning: bool = false
 var has_video_feed: bool = false
 var demo_mode: bool = false
 var _demo_time: float = 0.0
@@ -97,6 +98,7 @@ func _poll_udp(now: float, dt: float) -> void:
 		return
 
 	_last_packet_time = now
+	low_light_warning = bool(latest_packet.get("low_light", false))
 	var incoming: Array = latest_packet.get("players", [])
 	var next_players: Array[Dictionary] = []
 
