@@ -266,6 +266,30 @@ def build_packet(players: list[dict[str, Any]], timestamp_ms: int, low_light: bo
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
+def apply_virtual_greenscreen(frame_bgr: Any, seg_masks: list[Any] | None) -> Any:
+    """Dim/tint the living room background while keeping kids bright & crisp."""
+    if not seg_masks:
+        return frame_bgr
+    import cv2
+    import numpy as np
+
+    h, w = frame_bgr.shape[:2]
+    combined = np.zeros((h, w), dtype=np.float32)
+    for m in seg_masks:
+        arr = m.numpy_view()
+        if arr.ndim == 3:
+            arr = arr[:, :, 0]
+        if arr.shape[0] != h or arr.shape[1] != w:
+            arr = cv2.resize(arr, (w, h), interpolation=cv2.INTER_LINEAR)
+        combined = np.maximum(combined, arr)
+
+    alpha = np.clip((combined - 0.35) * 2.2, 0.0, 1.0)[:, :, None]
+    bg = np.empty_like(frame_bgr)
+    bg[:, :] = (46, 22, 16) # Deep arcade indigo BGR
+    blended = (frame_bgr.astype(np.float32) * alpha + bg.astype(np.float32) * (1.0 - alpha))
+    return blended.astype(np.uint8)
+
+
 def encode_video_frame(frame_bgr: Any, width: int = 480, height: int = 270, quality: int = 62) -> bytes:
     """Resize and JPEG-encode a BGR frame so it fits inside a single UDP packet."""
     import cv2
@@ -294,6 +318,7 @@ def run_bridge(args: argparse.Namespace) -> int:
         min_pose_detection_confidence=0.25,
         min_pose_presence_confidence=0.25,
         min_tracking_confidence=0.25,
+        output_segmentation_masks=not args.no_greenscreen,
     )
 
     cap = cv2.VideoCapture(args.camera)
@@ -353,7 +378,10 @@ def run_bridge(args: argparse.Namespace) -> int:
 
             now_mono = time.monotonic()
             if send_video and (now_mono - last_video_t) >= video_interval:
-                disp_src = cv2.flip(frame_bgr, 1) if mirror_x else frame_bgr
+                vid_src = frame_bgr
+                if not args.no_greenscreen and getattr(result, "segmentation_masks", None):
+                    vid_src = apply_virtual_greenscreen(frame_bgr, result.segmentation_masks)
+                disp_src = cv2.flip(vid_src, 1) if mirror_x else vid_src
                 jpg_bytes = encode_video_frame(disp_src, width=args.video_width, height=args.video_height, quality=args.video_quality)
                 if 0 < len(jpg_bytes) <= 60000:
                     sock.sendto(jpg_bytes, video_target)
@@ -411,6 +439,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--video-height", type=int, default=180, help="Video stream height (default: 180)")
     parser.add_argument("--video-quality", type=int, default=50, help="JPEG quality 20..95 (default: 50)")
     parser.add_argument("--no-video", action="store_true", help="Disable live video stream to TV")
+    parser.add_argument("--no-greenscreen", action="store_true", help="Disable virtual green-screen background dimming")
     parser.add_argument("--players", type=int, default=2, help="Max simultaneous players (default: 2)")
     parser.add_argument("--width", type=int, default=640, help="Capture width (default: 640)")
     parser.add_argument("--height", type=int, default=360, help="Capture height (default: 360)")

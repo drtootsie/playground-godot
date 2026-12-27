@@ -14,6 +14,7 @@ from vision_bridge import (
     RIGHT_ANKLE,
     RIGHT_WRIST,
     PoseSmoother,
+    apply_virtual_greenscreen,
     build_packet,
     encode_video_frame,
     extract_players,
@@ -73,6 +74,14 @@ class VisionBridgeTests(unittest.TestCase):
         # Brief 1-frame total drop should hold player instead of disappearing
         held = smoother.smooth([], now_sec=1.033)
         self.assertEqual(len(held), 1)
+
+    def test_virtual_greenscreen_dims_background(self) -> None:
+        import numpy as np
+
+        frame = np.full((64, 64, 3), 200, dtype=np.uint8)
+        mask = SimpleNamespace(numpy_view=lambda: np.zeros((64, 64), dtype=np.float32))
+        out = apply_virtual_greenscreen(frame, [mask])
+        self.assertLess(int(out.mean()), 60)
 
     def test_build_packet_valid_json(self) -> None:
         pkt = build_packet([{"id": 0, "head": [0.5, 0.2]}], timestamp_ms=1234)

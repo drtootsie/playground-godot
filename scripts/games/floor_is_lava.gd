@@ -13,6 +13,8 @@ var _game_over: bool = false
 var _paused: bool = false
 var _frozen_waves: int = 0
 var _jump_coyote: float = 0.0
+var _baseline_y: Dictionary = {}
+var _body_h: Dictionary = {}
 var _shake: float = 0.0
 var _time_acc: float = 0.0
 
@@ -151,7 +153,13 @@ func _process(delta: float) -> void:
 	_phase_timer -= delta
 
 	for p in _get_player_feet_or_cursors(vp):
-		if (p["pos"] as Vector2).y < vp.y * 0.64:
+		var pid: int = int(p["player_id"])
+		var py: float = (p["pos"] as Vector2).y
+		if _surge_phase == "calm":
+			var prev_b: float = float(_baseline_y.get(pid, py))
+			_baseline_y[pid] = maxf(prev_b, py) * 0.92 + py * 0.08
+		var jump_thresh := _get_jump_threshold(pid, vp)
+		if py < jump_thresh:
 			_jump_coyote = 0.22
 
 	if _phase_timer <= 0.0:
@@ -242,9 +250,10 @@ func _check_player_lava_hits(vp: Vector2) -> void:
 
 	var positions := _get_player_feet_or_cursors(vp)
 	for p in positions:
+		var pid: int = int(p["player_id"])
 		var pos: Vector2 = p["pos"]
-		if pos.y < safe_height or _jump_coyote > 0.0:
-			continue # Jumped high (or within 0.22s coyote window)!
+		if pos.y < _get_jump_threshold(pid, vp) or _jump_coyote > 0.0:
+			continue # Jumped high (scaled to player height, or within 0.22s coyote window)!
 		var lane_idx := clampi(int(pos.x / lane_w), 0, 2)
 		if _lanes[lane_idx]["state"] == "lava":
 			any_hit = true
@@ -258,6 +267,18 @@ func _check_player_lava_hits(vp: Vector2) -> void:
 			_finish_game()
 	else:
 		_popups.append({"pos": Vector2(vp.x * 0.5, vp.y * 0.42), "text": "SAFE! +%d" % (20 * _wave), "color": Color(0.45, 0.96, 0.55), "life": 0.95})
+
+
+func _get_jump_threshold(pid: int, vp: Vector2) -> float:
+	if MotionBridge.camera_connected and pid < MotionBridge.players.size():
+		var mp: Dictionary = MotionBridge.players[pid]
+		var head_v: Variant = mp.get("head", null)
+		var base_y: float = float(_baseline_y.get(pid, vp.y * 0.84))
+		if head_v is Vector2:
+			var h_px: float = maxf(vp.y * 0.22, base_y - (head_v as Vector2).y * vp.y)
+			return base_y - clampf(h_px * 0.18, vp.y * 0.06, vp.y * 0.16)
+		return base_y - vp.y * 0.09
+	return vp.y * 0.64
 
 
 func _get_player_feet_or_cursors(vp: Vector2) -> Array[Dictionary]:
