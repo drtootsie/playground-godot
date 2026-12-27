@@ -2,31 +2,30 @@ extends Control
 
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const GAME_ORDER := ["fruit_slice", "keepy_uppy", "star_catcher", "floor_is_lava", "pup_rescue"]
-const HOVER_LAUNCH_TIME := 1.15
-const PLAYER_COLORS := [Color(0.28, 0.86, 1.0), Color(0.96, 0.45, 0.85)]
+const HOVER_LAUNCH_TIME := 1.05
 
 var _cards: Dictionary = {}
 var _cam_pill_label: Label
 var _cam_pill_style: StyleBoxFlat
 var _player_btn: Button
-var _mirror_btn: Button
-var _mute_btn: Button
 var _trophy_btn: Button
+var _settings_btn: Button
+var _settings_modal: PanelContainer
+var _trophy_modal: PanelContainer
+var _trophy_list_label: Label
+var _setup_ip_label: Label
+var _mirror_btn: Button
 var _hat_btn: Button
 var _color_btn: Button
 var _filter_btn: Button
+var _mute_btn: Button
 var _demo_btn: Button
-var _stats_label: Label
-var _setup_modal: PanelContainer
-var _setup_ip_label: Label
-var _trophy_modal: PanelContainer
-var _trophy_list_label: Label
+
 var _bg_time: float = 0.0
 var _orbs: Array[Dictionary] = []
-
-var _hover_target: Control = null
+var _hover_target: Button = null
 var _hover_progress: float = 0.0
-var _all_hover_buttons: Array[Button] = []
+var _header_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -40,33 +39,34 @@ func _ready() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		if _setup_modal.visible or _trophy_modal.visible:
-			_setup_modal.visible = false
-			_trophy_modal.visible = false
-			_cards[GAME_ORDER[0]].grab_focus()
+		_close_modals()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		if _setup_modal.visible or _trophy_modal.visible:
-			_setup_modal.visible = false
-			_trophy_modal.visible = false
-			_cards[GAME_ORDER[0]].grab_focus()
+		_close_modals()
+
+
+func _close_modals() -> void:
+	if _settings_modal.visible or _trophy_modal.visible:
+		_settings_modal.visible = false
+		_trophy_modal.visible = false
+		_cards[GAME_ORDER[0]].grab_focus()
 
 
 func _init_orbs() -> void:
 	var colors := [
-		Color(0.22, 0.72, 1.0, 0.14),
-		Color(1.0, 0.42, 0.55, 0.12),
-		Color(1.0, 0.82, 0.25, 0.12),
-		Color(0.45, 0.92, 0.65, 0.12),
+		Color(0.22, 0.72, 1.0, 0.12),
+		Color(1.0, 0.42, 0.55, 0.10),
+		Color(1.0, 0.82, 0.25, 0.10),
+		Color(0.45, 0.92, 0.65, 0.10),
 	]
-	for i in range(14):
+	for i in range(12):
 		_orbs.append({
 			"x": randf(),
 			"y": randf(),
-			"r": randf_range(36.0, 95.0),
-			"speed": randf_range(0.015, 0.045),
+			"r": randf_range(44.0, 110.0),
+			"speed": randf_range(0.012, 0.032),
 			"phase": randf_range(0.0, TAU),
 			"color": colors[i % colors.size()],
 		})
@@ -75,19 +75,19 @@ func _init_orbs() -> void:
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 40)
-	margin.add_theme_constant_override("margin_right", 40)
-	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_left", 48)
+	margin.add_theme_constant_override("margin_right", 48)
+	margin.add_theme_constant_override("margin_top", 28)
 	margin.add_theme_constant_override("margin_bottom", 24)
 	add_child(margin)
 
 	var root_vbox := VBoxContainer.new()
-	root_vbox.add_theme_constant_override("separation", 18)
+	root_vbox.add_theme_constant_override("separation", 22)
 	margin.add_child(root_vbox)
 
-	# Top bar
+	# Sleek Console Header
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 10)
+	top_bar.add_theme_constant_override("separation", 12)
 	root_vbox.add_child(top_bar)
 
 	var title_box := VBoxContainer.new()
@@ -95,89 +95,57 @@ func _build_ui() -> void:
 	top_bar.add_child(title_box)
 
 	var title := Label.new()
-	title.text = "LIVING ROOM PLAYGROUND"
-	title.add_theme_font_size_override("font_size", 32)
+	title.text = "PLAYGROUND"
+	title.add_theme_font_size_override("font_size", 38)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title_box.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "Wave your hand over a game—or use your remote / mouse—to jump right in!"
+	subtitle.text = "★ %d Stars   •   %d Games Played   •   Hat: %s" % [
+		GameState.total_stars,
+		GameState.games_played,
+		GameState.get_player_hat(0).capitalize(),
+	]
 	subtitle.add_theme_font_size_override("font_size", 15)
-	subtitle.add_theme_color_override("font_color", Color(0.75, 0.82, 0.96))
+	subtitle.add_theme_color_override("font_color", Color(0.78, 0.86, 1.0))
 	title_box.add_child(subtitle)
 
 	var cam_panel := PanelContainer.new()
 	_cam_pill_style = StyleBoxFlat.new()
 	_cam_pill_style.bg_color = Color(0.22, 0.24, 0.38)
-	_cam_pill_style.set_corner_radius_all(18)
-	_cam_pill_style.set_content_margin_all(8)
-	_cam_pill_style.content_margin_left = 14
-	_cam_pill_style.content_margin_right = 14
+	_cam_pill_style.set_corner_radius_all(22)
+	_cam_pill_style.set_content_margin_all(10)
+	_cam_pill_style.content_margin_left = 18
+	_cam_pill_style.content_margin_right = 18
 	cam_panel.add_theme_stylebox_override("panel", _cam_pill_style)
 	top_bar.add_child(cam_panel)
 
 	_cam_pill_label = Label.new()
 	_cam_pill_label.text = "MOUSE / PAD"
-	_cam_pill_label.add_theme_font_size_override("font_size", 14)
+	_cam_pill_label.add_theme_font_size_override("font_size", 15)
 	_cam_pill_label.add_theme_color_override("font_color", Color.WHITE)
 	cam_panel.add_child(_cam_pill_label)
 
-	_player_btn = _make_pill_button("%dP" % GameState.player_count, Color(0.26, 0.30, 0.54), 76)
+	_player_btn = _make_pill_button("%dP Mode" % GameState.player_count, Color(0.28, 0.32, 0.58), 110)
 	_player_btn.pressed.connect(_toggle_players)
 	top_bar.add_child(_player_btn)
 
-	_mirror_btn = _make_pill_button("TV Mirror: %s" % ("ON" if GameState.show_camera_feed else "OFF"), Color(0.22, 0.42, 0.62), 140)
-	_mirror_btn.pressed.connect(_toggle_mirror)
-	top_bar.add_child(_mirror_btn)
-
-	_trophy_btn = _make_pill_button("Trophies %d/%d" % [GameState.get_trophy_count(), GameState.TROPHY_META.size()], Color(0.55, 0.40, 0.14), 140)
+	_trophy_btn = _make_pill_button("★ %d/%d" % [GameState.get_trophy_count(), GameState.TROPHY_META.size()], Color(0.62, 0.44, 0.14), 108)
 	_trophy_btn.pressed.connect(_toggle_trophy_modal)
 	top_bar.add_child(_trophy_btn)
 
-	_mute_btn = _make_pill_button("Sound: ON", Color(0.24, 0.32, 0.46), 110)
-	_mute_btn.pressed.connect(_toggle_mute)
-	top_bar.add_child(_mute_btn)
+	_settings_btn = _make_pill_button("Settings & TV", Color(0.20, 0.52, 0.86), 148)
+	_settings_btn.pressed.connect(_toggle_settings_modal)
+	top_bar.add_child(_settings_btn)
 
-	var setup_btn := _make_pill_button("TV Setup", Color(0.20, 0.52, 0.82), 112)
-	setup_btn.pressed.connect(_toggle_setup_modal)
-	top_bar.add_child(setup_btn)
+	_header_buttons = [_player_btn, _trophy_btn, _settings_btn]
 
-	# Kid Profile & Customization Strip
-	var custom_bar := HBoxContainer.new()
-	custom_bar.add_theme_constant_override("separation", 10)
-	root_vbox.add_child(custom_bar)
-
-	_stats_label = Label.new()
-	_stats_label.text = "★ %d Stars   •   %d Games Played" % [GameState.total_stars, GameState.games_played]
-	_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_stats_label.add_theme_font_size_override("font_size", 16)
-	_stats_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.35))
-	custom_bar.add_child(_stats_label)
-
-	_color_btn = _make_pill_button("P1 Color: %s" % GameState.KID_COLORS[GameState.player_color_idx[0]]["name"], Color(0.24, 0.34, 0.56), 145)
-	_color_btn.pressed.connect(_cycle_p1_color)
-	custom_bar.add_child(_color_btn)
-
-	_hat_btn = _make_pill_button("AR Hat: %s" % GameState.get_player_hat(0).capitalize(), Color(0.38, 0.26, 0.56), 145)
-	_hat_btn.pressed.connect(_cycle_p1_hat)
-	custom_bar.add_child(_hat_btn)
-
-	_filter_btn = _make_pill_button("Filter: %s" % GameState.camera_filter.capitalize(), Color(0.22, 0.44, 0.50), 130)
-	_filter_btn.pressed.connect(_cycle_filter)
-	custom_bar.add_child(_filter_btn)
-
-	_demo_btn = _make_pill_button("Demo Bot: %s" % ("ON" if MotionBridge.demo_mode else "OFF"), Color(0.34, 0.34, 0.44), 135)
-	_demo_btn.pressed.connect(_toggle_demo)
-	custom_bar.add_child(_demo_btn)
-
-	_all_hover_buttons = [_player_btn, _mirror_btn, _trophy_btn, _mute_btn, setup_btn, _color_btn, _hat_btn, _filter_btn, _demo_btn]
-
-	# 5-Game Grid (3 columns x 2 rows)
+	# Spacious 5-Game Grid (3 columns x 2 rows)
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 20)
-	grid.add_theme_constant_override("v_separation", 20)
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 24)
 	root_vbox.add_child(grid)
 
 	for i in range(GAME_ORDER.size()):
@@ -186,33 +154,35 @@ func _build_ui() -> void:
 		grid.add_child(card)
 		_cards[gid] = card
 		if i == 0:
-			card.grab_focus()
+			card.call_deferred("grab_focus")
 
 	var footer := Label.new()
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer.text = "D-Pad / Arrows + Enter  •  Mouse Click  •  Hold Hand Over Card (1.2s)"
+	footer.text = "Hold your hand over any game (1s) to play  •  TV Remote D-Pad + Select also works"
 	footer.add_theme_font_size_override("font_size", 15)
-	footer.add_theme_color_override("font_color", Color(0.68, 0.76, 0.92))
+	footer.add_theme_color_override("font_color", Color(0.72, 0.80, 0.96))
 	root_vbox.add_child(footer)
 
-	_build_setup_modal()
+	_build_settings_modal()
 	_build_trophy_modal()
 
 
 func _make_pill_button(text_val: String, bg: Color, min_w: int = 120) -> Button:
 	var btn := Button.new()
 	btn.text = text_val
-	btn.custom_minimum_size = Vector2(min_w, 42)
-	btn.add_theme_font_size_override("font_size", 14)
+	btn.custom_minimum_size = Vector2(min_w, 44)
+	btn.add_theme_font_size_override("font_size", 15)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.set_corner_radius_all(18)
-	sb.content_margin_left = 14
-	sb.content_margin_right = 14
+	sb.set_corner_radius_all(22)
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 6
 	btn.add_theme_stylebox_override("normal", sb)
 	var sb_focus := sb.duplicate()
 	sb_focus.border_color = Color.WHITE
-	sb_focus.set_border_width_all(2)
+	sb_focus.set_border_width_all(3)
 	btn.add_theme_stylebox_override("focus", sb_focus)
 	btn.add_theme_stylebox_override("hover", sb_focus)
 	return btn
@@ -225,19 +195,22 @@ func _create_game_card(game_id: String) -> Button:
 	var btn := Button.new()
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(300, 210)
+	btn.custom_minimum_size = Vector2(310, 225)
 
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.11, 0.13, 0.26, 0.86)
-	sb.border_color = Color(accent.r, accent.g, accent.b, 0.60)
+	sb.bg_color = Color(0.11, 0.14, 0.27, 0.84)
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.65)
 	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(22)
-	sb.set_content_margin_all(20)
+	sb.set_corner_radius_all(26)
+	sb.set_content_margin_all(22)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 12
+	sb.shadow_offset = Vector2(0, 6)
 	btn.add_theme_stylebox_override("normal", sb)
 
 	var sb_hover := sb.duplicate()
-	sb_hover.bg_color = Color(0.16, 0.19, 0.36, 0.94)
-	sb_hover.border_color = accent
+	sb_hover.bg_color = Color(0.16, 0.20, 0.38, 0.94)
+	sb_hover.border_color = Color.WHITE
 	sb_hover.set_border_width_all(5)
 	btn.add_theme_stylebox_override("hover", sb_hover)
 	btn.add_theme_stylebox_override("focus", sb_hover)
@@ -245,14 +218,30 @@ func _create_game_card(game_id: String) -> Button:
 	var vbox := VBoxContainer.new()
 	vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 6)
 	btn.add_child(vbox)
+
+	var badge_row := HBoxContainer.new()
+	badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(badge_row)
 
 	var badge := Label.new()
 	badge.text = meta["badge"]
 	badge.add_theme_font_size_override("font_size", 13)
 	badge.add_theme_color_override("font_color", accent)
-	vbox.add_child(badge)
+	badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badge_row.add_child(badge)
+
+	var best := Label.new()
+	best.text = "BEST %d" % GameState.get_high_score(game_id)
+	best.add_theme_font_size_override("font_size", 14)
+	best.add_theme_color_override("font_color", Color(1.0, 0.86, 0.32))
+	badge_row.add_child(best)
+
+	var art_spacer := Control.new()
+	art_spacer.custom_minimum_size = Vector2(0, 74)
+	art_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(art_spacer)
 
 	var title := Label.new()
 	title.text = meta["title"]
@@ -264,15 +253,8 @@ func _create_game_card(game_id: String) -> Button:
 	desc.text = meta["subtitle"]
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.add_theme_font_size_override("font_size", 15)
-	desc.add_theme_color_override("font_color", Color(0.78, 0.84, 0.96))
-	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	desc.add_theme_color_override("font_color", Color(0.80, 0.86, 0.98))
 	vbox.add_child(desc)
-
-	var best := Label.new()
-	best.text = "Best Score: %d" % GameState.get_high_score(game_id)
-	best.add_theme_font_size_override("font_size", 17)
-	best.add_theme_color_override("font_color", Color(1.0, 0.86, 0.30))
-	vbox.add_child(best)
 
 	btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("select")
@@ -281,29 +263,57 @@ func _create_game_card(game_id: String) -> Button:
 	return btn
 
 
-func _build_setup_modal() -> void:
-	_setup_modal = _make_modal(760, 410, Color(0.32, 0.82, 1.0))
+func _build_settings_modal() -> void:
+	_settings_modal = _make_modal(760, 440, Color(0.32, 0.82, 1.0))
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 14)
-	_setup_modal.add_child(vbox)
+	_settings_modal.add_child(vbox)
 
 	var h := Label.new()
-	h.text = "Camera & Google TV Setup"
+	h.text = "Playground Settings & TV Setup"
 	h.add_theme_font_size_override("font_size", 28)
 	h.add_theme_color_override("font_color", Color.WHITE)
 	vbox.add_child(h)
 
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	vbox.add_child(grid)
+
+	_mirror_btn = _make_pill_button("TV Mirror: %s" % ("ON" if GameState.show_camera_feed else "OFF"), Color(0.22, 0.44, 0.68), 210)
+	_mirror_btn.pressed.connect(_toggle_mirror)
+	grid.add_child(_mirror_btn)
+
+	_color_btn = _make_pill_button("P1 Color: %s" % GameState.KID_COLORS[GameState.player_color_idx[0]]["name"], Color(0.24, 0.34, 0.58), 210)
+	_color_btn.pressed.connect(_cycle_p1_color)
+	grid.add_child(_color_btn)
+
+	_hat_btn = _make_pill_button("AR Hat: %s" % GameState.get_player_hat(0).capitalize(), Color(0.42, 0.28, 0.62), 210)
+	_hat_btn.pressed.connect(_cycle_p1_hat)
+	grid.add_child(_hat_btn)
+
+	_filter_btn = _make_pill_button("Filter: %s" % GameState.camera_filter.capitalize(), Color(0.20, 0.46, 0.52), 210)
+	_filter_btn.pressed.connect(_cycle_filter)
+	grid.add_child(_filter_btn)
+
+	_mute_btn = _make_pill_button("Sound: %s" % ("OFF" if AudioManager.muted else "ON"), Color(0.26, 0.34, 0.48), 210)
+	_mute_btn.pressed.connect(_toggle_mute)
+	grid.add_child(_mute_btn)
+
+	_demo_btn = _make_pill_button("Demo Bot: %s" % ("ON" if MotionBridge.demo_mode else "OFF"), Color(0.36, 0.34, 0.48), 210)
+	_demo_btn.pressed.connect(_toggle_demo)
+	grid.add_child(_demo_btn)
+
 	_setup_ip_label = Label.new()
 	_setup_ip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_setup_ip_label.add_theme_font_size_override("font_size", 17)
-	_setup_ip_label.add_theme_color_override("font_color", Color(0.80, 0.88, 1.0))
+	_setup_ip_label.add_theme_font_size_override("font_size", 15)
+	_setup_ip_label.add_theme_color_override("font_color", Color(0.78, 0.86, 0.98))
+	_setup_ip_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_setup_ip_label)
 
-	var close_btn := _make_pill_button("Close", Color(0.24, 0.62, 0.95), 140)
-	close_btn.pressed.connect(func() -> void:
-		_setup_modal.visible = false
-		_cards[GAME_ORDER[0]].grab_focus()
-	)
+	var close_btn := _make_pill_button("Close", Color(0.24, 0.62, 0.95), 160)
+	close_btn.pressed.connect(_close_modals)
 	vbox.add_child(close_btn)
 
 
@@ -326,11 +336,8 @@ func _build_trophy_modal() -> void:
 	_trophy_list_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_trophy_list_label)
 
-	var close_btn := _make_pill_button("Close", Color(0.24, 0.62, 0.95), 140)
-	close_btn.pressed.connect(func() -> void:
-		_trophy_modal.visible = false
-		_cards[GAME_ORDER[0]].grab_focus()
-	)
+	var close_btn := _make_pill_button("Close", Color(0.24, 0.62, 0.95), 160)
+	close_btn.pressed.connect(_close_modals)
 	vbox.add_child(close_btn)
 
 
@@ -355,26 +362,20 @@ func _make_modal(w: int, h: int, border: Color) -> PanelContainer:
 	return modal
 
 
-func _toggle_setup_modal() -> void:
+func _toggle_settings_modal() -> void:
 	AudioManager.play_sfx("select")
 	_trophy_modal.visible = false
-	_setup_modal.visible = not _setup_modal.visible
-	if _setup_modal.visible:
+	_settings_modal.visible = not _settings_modal.visible
+	if _settings_modal.visible:
 		var ips := GameState.get_lan_ips()
 		var ip_str := ips[0] if not ips.is_empty() else "127.0.0.1"
-		_setup_ip_label.text = (
-			"1. Plug a USB webcam into your Linux laptop/mini-PC.\n\n"
-			+ "2. For HDMI-to-TV (same machine), run:\n"
-			+ "   python3 vision/vision_bridge.py\n\n"
-			+ "3. For Google TV over Wi-Fi/LAN (with live kids-on-TV video!):\n"
-			+ "   python3 vision/vision_bridge.py --host %s --port %d --video-port %d --no-preview\n\n" % [ip_str, GameState.udp_port, GameState.video_port]
-			+ "Detected Local IPs: %s" % (", ".join(ips) if not ips.is_empty() else "localhost only")
-		)
+		_setup_ip_label.text = "Laptop Webcam Stream Command:\npython3 vision/vision_bridge.py --host %s --no-preview\nLocal IPs: %s" % [ip_str, ", ".join(ips)]
+		_mirror_btn.grab_focus()
 
 
 func _toggle_trophy_modal() -> void:
 	AudioManager.play_sfx("select")
-	_setup_modal.visible = false
+	_settings_modal.visible = false
 	_trophy_modal.visible = not _trophy_modal.visible
 	if _trophy_modal.visible:
 		var lines := PackedStringArray()
@@ -388,7 +389,7 @@ func _toggle_trophy_modal() -> void:
 func _toggle_players() -> void:
 	GameState.player_count = 2 if GameState.player_count == 1 else 1
 	GameState.save_data()
-	_player_btn.text = "%dP" % GameState.player_count
+	_player_btn.text = "%dP Mode" % GameState.player_count
 	AudioManager.play_sfx("select")
 
 
@@ -458,20 +459,20 @@ func _update_hand_hover(delta: float) -> void:
 	var vp_size := get_viewport_rect().size
 	var hands := MotionBridge.get_hand_pointers(vp_size)
 	var candidates: Array[Button] = []
-	if _setup_modal.visible or _trophy_modal.visible:
-		var active_modal := _setup_modal if _setup_modal.visible else _trophy_modal
+	if _settings_modal.visible or _trophy_modal.visible:
+		var active_modal := _settings_modal if _settings_modal.visible else _trophy_modal
 		for child in active_modal.find_children("*", "Button", true, false):
 			if child is Button and child.visible:
 				candidates.append(child as Button)
 	else:
 		for gid in GAME_ORDER:
 			candidates.append(_cards[gid])
-		for b in _all_hover_buttons:
+		for b in _header_buttons:
 			candidates.append(b)
 
 	var hit_btn: Button = null
 	for btn in candidates:
-		var rect := btn.get_global_rect()
+		var rect: Rect2 = btn.get_global_rect()
 		for h in hands:
 			if rect.has_point(h["pos"]):
 				hit_btn = btn
@@ -498,20 +499,66 @@ func _update_hand_hover(delta: float) -> void:
 
 func _draw() -> void:
 	var vp := get_viewport_rect().size
-	BackdropHelper.draw_backdrop(self, vp, Color(0.06, 0.08, 0.17), 0.52)
+	BackdropHelper.draw_backdrop(self, vp, Color(0.05, 0.07, 0.16), 0.56)
 
 	for orb in _orbs:
 		var ox: float = fmod(float(orb["x"]) + _bg_time * float(orb["speed"]), 1.15) - 0.075
 		var oy: float = float(orb["y"]) + sin(_bg_time * 0.8 + float(orb["phase"])) * 0.04
 		draw_circle(Vector2(ox * vp.x, oy * vp.y), orb["r"], orb["color"])
 
+	_draw_card_art()
 	BackdropHelper.draw_player_halos(self, vp)
 
-	var hands := MotionBridge.get_hand_pointers(vp)
-	for h in hands:
+	for h in MotionBridge.get_hand_pointers(vp):
 		var pos: Vector2 = h["pos"]
-		var col: Color = PLAYER_COLORS[int(h["player_id"]) % PLAYER_COLORS.size()]
-		draw_circle(pos, 14, Color(col.r, col.g, col.b, 0.35))
-		draw_circle(pos, 8, col)
+		var col: Color = GameState.get_player_color(int(h["player_id"]))
+		draw_circle(pos, 15.0, Color(col.r, col.g, col.b, 0.35))
+		draw_circle(pos, 8.0, col)
 		if _hover_progress > 0.02 and MotionBridge.camera_connected:
-			draw_arc(pos, 26, -PI / 2.0, -PI / 2.0 + TAU * _hover_progress, 28, Color.WHITE, 5.0)
+			draw_arc(pos, 26.0, -PI / 2.0, -PI / 2.0 + TAU * _hover_progress, 28, Color.WHITE, 5.0)
+
+
+func _draw_card_art() -> void:
+	if _cards.has("fruit_slice"):
+		var r: Rect2 = _cards["fruit_slice"].get_global_rect()
+		var c := Vector2(r.position.x + 62, r.position.y + 84)
+		draw_circle(c, 26, Color(0.22, 0.78, 0.38))
+		draw_circle(c, 20, Color(0.96, 0.25, 0.34))
+		draw_line(c + Vector2(-28, 18), c + Vector2(30, -22), Color(0.32, 0.90, 1.0), 4.0, true)
+
+	if _cards.has("keepy_uppy"):
+		var r: Rect2 = _cards["keepy_uppy"].get_global_rect()
+		var c := Vector2(r.position.x + 62, r.position.y + 84 + sin(_bg_time * 3.0) * 4.0)
+		draw_circle(c + Vector2(18, 6), 18, Color(0.96, 0.45, 0.85, 0.85))
+		draw_circle(c, 24, Color(0.28, 0.82, 1.0))
+		draw_circle(c + Vector2(-7, -7), 6, Color(1, 1, 1, 0.45))
+
+	if _cards.has("star_catcher"):
+		var r: Rect2 = _cards["star_catcher"].get_global_rect()
+		var c := Vector2(r.position.x + 62, r.position.y + 84)
+		_draw_star(c, 26, 11, Color(1.0, 0.84, 0.22))
+		draw_circle(c + Vector2(28, -14), 5, Color(0.42, 0.95, 1.0))
+
+	if _cards.has("floor_is_lava"):
+		var r: Rect2 = _cards["floor_is_lava"].get_global_rect()
+		var c := Vector2(r.position.x + 62, r.position.y + 88)
+		draw_rect(Rect2(c + Vector2(-32, 8), Vector2(64, 16)), Color(1.0, 0.32, 0.12))
+		draw_rect(Rect2(c + Vector2(-22, -8), Vector2(44, 14)), Color(0.45, 0.88, 0.56))
+
+	if _cards.has("pup_rescue"):
+		var r: Rect2 = _cards["pup_rescue"].get_global_rect()
+		var c := Vector2(r.position.x + 62, r.position.y + 84)
+		draw_circle(c, 24, Color(0.22, 0.56, 0.96))
+		draw_circle(c + Vector2(0, 4), 9, Color.WHITE)
+		draw_circle(c + Vector2(-10, -8), 4.5, Color.WHITE)
+		draw_circle(c + Vector2(0, -12), 4.5, Color.WHITE)
+		draw_circle(c + Vector2(10, -8), 4.5, Color.WHITE)
+
+
+func _draw_star(center: Vector2, outer_r: float, inner_r: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in range(10):
+		var angle := -PI / 2.0 + float(i) * PI / 5.0
+		var rad := outer_r if i % 2 == 0 else inner_r
+		pts.append(center + Vector2(cos(angle), sin(angle)) * rad)
+	draw_colored_polygon(pts, col)

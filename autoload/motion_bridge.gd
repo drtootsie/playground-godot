@@ -129,7 +129,7 @@ func _poll_udp(now: float, dt: float) -> void:
 func _interpolate_players(dt: float) -> void:
 	if demo_mode or _target_players.is_empty():
 		return
-	var blend := clampf(22.0 * dt, 0.0, 1.0)
+	var blend := 1.0 - exp(-18.0 * dt)
 	while players.size() < _target_players.size():
 		players.append(_target_players[players.size()].duplicate(true))
 	if players.size() > _target_players.size():
@@ -142,10 +142,14 @@ func _interpolate_players(dt: float) -> void:
 			var tpt: Variant = tgt.get(joint, null)
 			var cpt: Variant = cur.get(joint, null)
 			if tpt is Vector2 and cpt is Vector2:
-				cur[joint] = (cpt as Vector2).lerp(tpt as Vector2, blend)
+				var diff: Vector2 = (tpt as Vector2) - (cpt as Vector2)
+				if diff.length() > 0.002:
+					cur[joint] = (cpt as Vector2).lerp(tpt as Vector2, blend)
 			else:
 				cur[joint] = tpt
-			cur[joint + "_vel"] = tgt.get(joint + "_vel", Vector2.ZERO)
+			var cur_vel: Vector2 = cur.get(joint + "_vel", Vector2.ZERO)
+			var tgt_vel: Vector2 = tgt.get(joint + "_vel", Vector2.ZERO)
+			cur[joint + "_vel"] = cur_vel.lerp(tgt_vel, blend)
 
 
 func _poll_video(now: float) -> void:
@@ -158,7 +162,7 @@ func _poll_video(now: float) -> void:
 		return
 	var err := _video_image.load_jpg_from_buffer(latest_bytes)
 	if err == OK:
-		if camera_texture == null:
+		if camera_texture == null or camera_texture.get_size() != Vector2(_video_image.get_size()):
 			camera_texture = ImageTexture.create_from_image(_video_image)
 		else:
 			camera_texture.update(_video_image)
