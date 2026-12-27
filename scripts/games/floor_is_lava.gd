@@ -54,6 +54,7 @@ func _build_hud() -> void:
 
 	var back_btn := Button.new()
 	BackdropHelper.style_back_button(back_btn)
+	BackdropHelper.attach_hover_click(back_btn)
 	back_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("select")
 		GameState.go_to_hub()

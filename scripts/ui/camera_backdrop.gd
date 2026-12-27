@@ -79,6 +79,52 @@ static func style_back_button(btn: Button) -> void:
 	btn.add_theme_stylebox_override("hover", sb_f)
 
 
+static func attach_hover_click(btn: Button, dwell_sec: float = 1.15) -> void:
+	var tracker := Control.new()
+	tracker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tracker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tracker.z_index = 25
+	tracker.set_meta("prog", 0.0)
+	tracker.set_meta("pos", Vector2.ZERO)
+	tracker.draw.connect(func() -> void:
+		var prog: float = float(tracker.get_meta("prog", 0.0))
+		if prog > 0.02:
+			var p: Vector2 = tracker.get_meta("pos", Vector2.ZERO)
+			tracker.draw_arc(p - tracker.global_position, 24.0, -PI / 2.0, -PI / 2.0 + TAU * prog, 24, Color.WHITE, 4.5)
+	)
+	btn.add_child(tracker)
+	var hook := func() -> void:
+		btn.get_tree().process_frame.connect(func() -> void:
+			if not is_instance_valid(btn) or not btn.is_visible_in_tree() or not MotionBridge.camera_connected:
+				tracker.set_meta("prog", 0.0)
+				return
+			var rect: Rect2 = btn.get_global_rect().grow(14.0)
+			var hit_pos := Vector2.ZERO
+			var hit := false
+			for h in MotionBridge.get_hand_pointers(btn.get_viewport_rect().size):
+				if rect.has_point(h["pos"]):
+					hit = true
+					hit_pos = h["pos"]
+					break
+			var prog: float = float(tracker.get_meta("prog", 0.0))
+			var dt := btn.get_process_delta_time()
+			if hit:
+				prog += dt / dwell_sec
+				tracker.set_meta("pos", hit_pos)
+				if prog >= 1.0:
+					prog = 0.0
+					btn.pressed.emit()
+			else:
+				prog = maxf(0.0, prog - dt * 2.5)
+			tracker.set_meta("prog", prog)
+			tracker.queue_redraw()
+		)
+	if btn.is_inside_tree():
+		hook.call()
+	else:
+		btn.tree_entered.connect(hook, CONNECT_ONE_SHOT)
+
+
 static func _draw_hat(ci: CanvasItem, head: Vector2, hat: String, col: Color) -> void:
 	match hat:
 		"crown":

@@ -2,7 +2,7 @@ extends Control
 
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const GAME_ORDER := ["fruit_slice", "keepy_uppy", "star_catcher", "floor_is_lava", "pup_rescue", "freeze_dance"]
-const HOVER_LAUNCH_TIME := 1.05
+const HOVER_LAUNCH_TIME := 0.95
 
 var _cards: Dictionary = {}
 var _cam_pill_label: Label
@@ -496,7 +496,7 @@ func _update_hand_hover(delta: float) -> void:
 
 	var hit_btn: Button = null
 	for btn in candidates:
-		var rect: Rect2 = btn.get_global_rect()
+		var rect: Rect2 = btn.get_global_rect().grow(16.0)
 		for h in hands:
 			if rect.has_point(h["pos"]):
 				hit_btn = btn
@@ -512,6 +512,7 @@ func _update_hand_hover(delta: float) -> void:
 	if hit_btn != _hover_target:
 		_hover_target = hit_btn
 		_hover_progress = 0.0
+		hit_btn.grab_focus()
 		AudioManager.play_sfx("hover")
 	else:
 		_hover_progress += delta / HOVER_LAUNCH_TIME
