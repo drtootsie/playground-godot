@@ -52,16 +52,14 @@ func _ready() -> void:
 func _build_hud() -> void:
 	var top := HBoxContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = 32
-	top.offset_right = -32
-	top.offset_top = 20
+	top.offset_left = 48
+	top.offset_right = -48
+	top.offset_top = 24
 	top.offset_bottom = 84
 	add_child(top)
 
 	var back_btn := Button.new()
-	back_btn.text = "← Hub"
-	back_btn.custom_minimum_size = Vector2(110, 44)
-	back_btn.add_theme_font_size_override("font_size", 18)
+	BackdropHelper.style_back_button(back_btn)
 	back_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("select")
 		GameState.go_to_hub()
@@ -413,6 +411,8 @@ func _draw() -> void:
 			draw_circle(f["pos"], f["radius"], f["rind"])
 			draw_circle(f["pos"], f["radius"] * 0.80, f["color"])
 			draw_circle(f["pos"] + Vector2(-f["radius"] * 0.28, -f["radius"] * 0.28), f["radius"] * 0.18, Color(1, 1, 1, 0.35))
+			draw_circle(f["pos"] + Vector2(f["radius"] * 0.22, f["radius"] * 0.15), 3.0, Color(0.12, 0.10, 0.12, 0.7))
+			draw_circle(f["pos"] + Vector2(-f["radius"] * 0.18, f["radius"] * 0.24), 3.0, Color(0.12, 0.10, 0.12, 0.7))
 
 	for key in _trails.keys():
 		var pts: Array = _trails[key]

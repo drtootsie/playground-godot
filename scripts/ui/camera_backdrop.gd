@@ -58,6 +58,22 @@ static func draw_player_halos(ci: CanvasItem, vp: Vector2) -> void:
 		ci.draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 205, vp.y - 40), "STEP BACK SO WE CAN SEE YOUR FEET!", HORIZONTAL_ALIGNMENT_CENTER, 410, 18, Color.WHITE)
 
 
+static func style_back_button(btn: Button) -> void:
+	btn.text = "← Hub"
+	btn.custom_minimum_size = Vector2(120, 44)
+	btn.add_theme_font_size_override("font_size", 18)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.16, 0.20, 0.36, 0.90)
+	sb.border_color = Color(0.45, 0.72, 1.0, 0.65)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(20)
+	btn.add_theme_stylebox_override("normal", sb)
+	var sb_f := sb.duplicate()
+	sb_f.border_color = Color.WHITE
+	btn.add_theme_stylebox_override("focus", sb_f)
+	btn.add_theme_stylebox_override("hover", sb_f)
+
+
 static func _draw_hat(ci: CanvasItem, head: Vector2, hat: String, col: Color) -> void:
 	match hat:
 		"crown":

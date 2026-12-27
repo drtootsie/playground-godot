@@ -44,16 +44,14 @@ func _ready() -> void:
 func _build_hud() -> void:
 	var top := HBoxContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = 32
-	top.offset_right = -32
-	top.offset_top = 20
+	top.offset_left = 48
+	top.offset_right = -48
+	top.offset_top = 24
 	top.offset_bottom = 84
 	add_child(top)
 
 	var back_btn := Button.new()
-	back_btn.text = "← Hub"
-	back_btn.custom_minimum_size = Vector2(110, 44)
-	back_btn.add_theme_font_size_override("font_size", 18)
+	BackdropHelper.style_back_button(back_btn)
 	back_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("select")
 		GameState.go_to_hub()

@@ -39,16 +39,14 @@ func _ready() -> void:
 func _build_hud() -> void:
 	var top := HBoxContainer.new()
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.offset_left = 32
-	top.offset_right = -32
-	top.offset_top = 20
+	top.offset_left = 48
+	top.offset_right = -48
+	top.offset_top = 24
 	top.offset_bottom = 84
 	add_child(top)
 
 	var back_btn := Button.new()
-	back_btn.text = "← Hub"
-	back_btn.custom_minimum_size = Vector2(110, 44)
-	back_btn.add_theme_font_size_override("font_size", 18)
+	BackdropHelper.style_back_button(back_btn)
 	back_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("select")
 		GameState.go_to_hub()
@@ -285,11 +283,21 @@ func _draw() -> void:
 		draw_arc(col_pt["pos"], r, 0.0, TAU, 24, pcol, 3.0)
 
 	# Balloons
+	if _wind_timer > 0.0:
+		var dir_sign := 1.0 if _wind_x > 0.0 else -1.0
+		for w_idx in range(5):
+			var wy := 150.0 + float(w_idx) * 110.0
+			var wx := fmod(Time.get_ticks_msec() * 0.35 * dir_sign + float(w_idx) * 240.0, vp.x)
+			if wx < 0.0:
+				wx += vp.x
+			draw_line(Vector2(wx, wy), Vector2(wx + dir_sign * 75.0, wy), Color(0.55, 0.90, 1.0, 0.45), 3.0, true)
+
 	for b in _balloons:
 		var pos: Vector2 = b["pos"]
 		var r: float = b["radius"]
 		var c: Color = b["color"]
-		draw_line(pos + Vector2(0, r), pos + Vector2(0, r + 32.0), Color(0.85, 0.9, 1.0, 0.6), 2.5)
+		draw_line(pos + Vector2(0, r + 4.0), pos + Vector2(0, r + 36.0), Color(0.85, 0.9, 1.0, 0.6), 2.5)
+		draw_circle(pos + Vector2(0, r + 3.0), 5.0, c)
 		draw_circle(pos, r, c)
 		draw_circle(pos + Vector2(-r * 0.3, -r * 0.3), r * 0.22, Color(1, 1, 1, 0.45))
 
