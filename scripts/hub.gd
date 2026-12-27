@@ -37,6 +37,22 @@ func _ready() -> void:
 	AudioManager.play_sfx("select", 1.1)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if _setup_modal.visible or _trophy_modal.visible:
+			_setup_modal.visible = false
+			_trophy_modal.visible = false
+			_cards[GAME_ORDER[0]].grab_focus()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if _setup_modal.visible or _trophy_modal.visible:
+			_setup_modal.visible = false
+			_trophy_modal.visible = false
+			_cards[GAME_ORDER[0]].grab_focus()
+
+
 func _init_orbs() -> void:
 	var colors := [
 		Color(0.22, 0.72, 1.0, 0.14),
