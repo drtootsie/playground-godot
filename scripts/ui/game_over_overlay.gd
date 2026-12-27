@@ -11,6 +11,7 @@ var _best_label: Label
 var _badge_label: Label
 var _again_btn: Button
 var _hub_btn: Button
+var _confetti: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -111,3 +112,36 @@ func show_results(title_text: String, score: int, best: int, is_new_best: bool, 
 	_badge_label.text = "★ NEW HIGH SCORE! ★" if is_new_best else "TIME'S UP! GREAT JOB!"
 	visible = true
 	_again_btn.grab_focus()
+	_confetti.clear()
+	if is_new_best:
+		var vp := get_viewport_rect().size
+		var colors := [Color(1, 0.85, 0.2), Color(0.28, 0.88, 1), Color(0.96, 0.45, 0.85), Color(0.42, 0.95, 0.48)]
+		for i in range(48):
+			var ang := randf_range(-PI * 0.85, -PI * 0.15)
+			_confetti.append({
+				"pos": Vector2(vp.x * 0.5, vp.y * 0.65),
+				"vel": Vector2(cos(ang), sin(ang)) * randf_range(240.0, 620.0),
+				"color": colors[i % colors.size()],
+				"r": randf_range(5.0, 9.0),
+				"life": 2.4,
+			})
+
+
+func _process(delta: float) -> void:
+	if not visible or _confetti.is_empty():
+		return
+	for i in range(_confetti.size() - 1, -1, -1):
+		var c: Dictionary = _confetti[i]
+		c["life"] -= delta
+		if c["life"] <= 0.0:
+			_confetti.remove_at(i)
+		else:
+			c["vel"].y += 420.0 * delta
+			c["pos"] += c["vel"] * delta
+	queue_redraw()
+
+
+func _draw() -> void:
+	for c in _confetti:
+		var col: Color = c["color"]
+		draw_circle(c["pos"], c["r"], Color(col.r, col.g, col.b, clampf(c["life"], 0.0, 1.0)))

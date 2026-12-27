@@ -49,10 +49,28 @@ const TROPHY_META := {
 	"teamwork": {"title": "Teamwork!", "desc": "Play a game in 2-Player mode"},
 }
 
+const KID_COLORS := [
+	{"name": "Sky", "color": Color(0.28, 0.88, 1.0)},
+	{"name": "Bubblegum", "color": Color(0.96, 0.45, 0.85)},
+	{"name": "Lime", "color": Color(0.42, 0.95, 0.48)},
+	{"name": "Gold", "color": Color(1.0, 0.84, 0.22)},
+	{"name": "Purple", "color": Color(0.72, 0.46, 1.0)},
+	{"name": "Coral", "color": Color(1.0, 0.45, 0.36)},
+]
+
+const AR_HATS := ["none", "crown", "pup_ears", "ninja", "helmet"]
+const CAMERA_FILTERS := ["normal", "neon", "comic"]
+
 var player_count: int = 1
 var udp_port: int = 4242
 var video_port: int = 4243
 var show_camera_feed: bool = true
+var show_skeleton: bool = true
+var player_color_idx: Array[int] = [0, 1]
+var player_hat_idx: Array[int] = [2, 1] # Default: P1 Pup Ears, P2 Crown!
+var camera_filter: String = "normal"
+var total_stars: int = 0
+var games_played: int = 0
 var high_scores: Dictionary = {
 	"fruit_slice": 0,
 	"keepy_uppy": 0,
@@ -88,6 +106,16 @@ func load_save() -> void:
 				high_scores[key] = int(scores[key])
 	player_count = clampi(int(parsed.get("player_count", 1)), 1, 2)
 	show_camera_feed = bool(parsed.get("show_camera_feed", true))
+	show_skeleton = bool(parsed.get("show_skeleton", true))
+	camera_filter = str(parsed.get("camera_filter", "normal"))
+	total_stars = int(parsed.get("total_stars", 0))
+	games_played = int(parsed.get("games_played", 0))
+	var pcols: Variant = parsed.get("player_color_idx", [0, 1])
+	if typeof(pcols) == TYPE_ARRAY and pcols.size() >= 2:
+		player_color_idx = [clampi(int(pcols[0]), 0, KID_COLORS.size() - 1), clampi(int(pcols[1]), 0, KID_COLORS.size() - 1)]
+	var phats: Variant = parsed.get("player_hat_idx", [2, 1])
+	if typeof(phats) == TYPE_ARRAY and phats.size() >= 2:
+		player_hat_idx = [clampi(int(phats[0]), 0, AR_HATS.size() - 1), clampi(int(phats[1]), 0, AR_HATS.size() - 1)]
 	var saved_trophies: Variant = parsed.get("trophies", {})
 	if typeof(saved_trophies) == TYPE_DICTIONARY:
 		trophies = saved_trophies.duplicate()
@@ -100,10 +128,26 @@ func save_data() -> void:
 	var payload := {
 		"player_count": player_count,
 		"show_camera_feed": show_camera_feed,
+		"show_skeleton": show_skeleton,
+		"camera_filter": camera_filter,
+		"player_color_idx": player_color_idx,
+		"player_hat_idx": player_hat_idx,
+		"total_stars": total_stars,
+		"games_played": games_played,
 		"high_scores": high_scores,
 		"trophies": trophies,
 	}
 	file.store_string(JSON.stringify(payload, "\t"))
+
+
+func get_player_color(pid: int) -> Color:
+	var idx: int = player_color_idx[clampi(pid, 0, 1)]
+	return KID_COLORS[idx % KID_COLORS.size()]["color"]
+
+
+func get_player_hat(pid: int) -> String:
+	var idx: int = player_hat_idx[clampi(pid, 0, 1)]
+	return AR_HATS[idx % AR_HATS.size()]
 
 
 func unlock_trophy(trophy_id: String) -> void:
@@ -124,6 +168,8 @@ func record_score(game_id: String, score: int, best_streak: int = 0) -> bool:
 	last_game_id = game_id
 	last_score = score
 	last_best_streak = best_streak
+	games_played += 1
+	total_stars += maxi(1, score / 10)
 	var prev_best: int = int(high_scores.get(game_id, 0))
 	last_is_new_best = score > prev_best
 	if last_is_new_best:

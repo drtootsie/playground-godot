@@ -2,12 +2,16 @@ extends Control
 
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const GameOverOverlayScript := preload("res://scripts/ui/game_over_overlay.gd")
+const CountdownOverlayScript := preload("res://scripts/ui/countdown_overlay.gd")
+const PauseOverlayScript := preload("res://scripts/ui/pause_overlay.gd")
 const PLAYER_COLORS := [Color(0.28, 0.88, 1.0), Color(0.96, 0.45, 0.85)]
 
 var _score: int = 0
 var _wave: int = 1
 var _hearts: int = 3
 var _game_over: bool = false
+var _paused: bool = false
+var _frozen_waves: int = 0
 var _shake: float = 0.0
 var _time_acc: float = 0.0
 
@@ -28,6 +32,8 @@ var _score_label: Label
 var _hearts_label: Label
 var _status_label: Label
 var _overlay: Control
+var _countdown: Control
+var _pause_overlay: Control
 
 
 func _ready() -> void:
@@ -83,12 +89,23 @@ func _build_hud() -> void:
 	_overlay.hub_requested.connect(GameState.go_to_hub)
 	add_child(_overlay)
 
+	_countdown = CountdownOverlayScript.new()
+	add_child(_countdown)
+
+	_pause_overlay = PauseOverlayScript.new()
+	_pause_overlay.resume_requested.connect(func() -> void: _paused = false)
+	_pause_overlay.restart_requested.connect(_reset_game)
+	_pause_overlay.hub_requested.connect(GameState.go_to_hub)
+	add_child(_pause_overlay)
+
 
 func _reset_game() -> void:
 	_score = 0
 	_wave = 1
 	_hearts = 3
 	_game_over = false
+	_paused = false
+	_frozen_waves = 0
 	_shake = 0.0
 	_surge_phase = "calm"
 	_phase_timer = 2.0
@@ -97,16 +114,23 @@ func _reset_game() -> void:
 	for l in _lanes:
 		l["state"] = "safe"
 	_overlay.visible = false
+	_pause_overlay.visible = false
+	_countdown.start()
 	_update_hud()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not _game_over:
-		GameState.go_to_hub()
+	if event.is_action_pressed("ui_cancel") and not _game_over and not _countdown.active:
+		_paused = not _paused
+		if _paused:
+			_pause_overlay.open_pause()
+		else:
+			_pause_overlay.visible = false
 
 
 func _process(delta: float) -> void:
-	if _game_over:
+	if _game_over or _paused or _countdown.active:
+		queue_redraw()
 		return
 
 	var vp := get_viewport_rect().size
@@ -117,12 +141,14 @@ func _process(delta: float) -> void:
 	if _phase_timer <= 0.0:
 		_advance_lava_phase(vp)
 
-	# Spawn occasional Ice Gems for bonus points
-	if randf() < delta * 0.45 and _gems.size() < 2:
+	# Spawn Ice Gems & Fireballs
+	if randf() < delta * 0.55 and _gems.size() < 3:
+		var is_fireball := randf() < 0.42
 		_gems.append({
+			"kind": "fireball" if is_fireball else "ice",
 			"pos": Vector2(randf_range(vp.x * 0.12, vp.x * 0.88), -30.0),
-			"speed": randf_range(160.0, 230.0),
-			"r": 26.0,
+			"speed": randf_range(170.0, 250.0),
+			"r": 28.0,
 		})
 
 	var colliders := MotionBridge.get_body_colliders(vp)
@@ -136,9 +162,15 @@ func _process(delta: float) -> void:
 				break
 		if grabbed:
 			_gems.remove_at(i)
-			_score += 25
-			AudioManager.play_sfx("star", 1.2)
-			_popups.append({"pos": g["pos"], "text": "+25 ICE GEM!", "color": Color(0.45, 0.95, 1.0), "life": 0.9})
+			if g["kind"] == "fireball":
+				_score += 15
+				AudioManager.play_sfx("slice", 1.1)
+				_popups.append({"pos": g["pos"], "text": "+15 DEFLECT!", "color": Color(1.0, 0.72, 0.22), "life": 0.9})
+			else:
+				_score += 25
+				_frozen_waves = 1
+				AudioManager.play_sfx("star", 1.2)
+				_popups.append({"pos": g["pos"], "text": "+25 LAVA FREEZE!", "color": Color(0.45, 0.95, 1.0), "life": 1.0})
 		elif g["pos"].y > vp.y + 40.0:
 			_gems.remove_at(i)
 
@@ -166,6 +198,12 @@ func _advance_lava_phase(vp: Vector2) -> void:
 	elif _surge_phase == "warning":
 		_surge_phase = "erupting"
 		_phase_timer = 1.15
+		if _frozen_waves > 0:
+			_frozen_waves -= 1
+			for l in _lanes:
+				l["state"] = "safe"
+			_popups.append({"pos": Vector2(vp.x * 0.5, vp.y * 0.42), "text": "LAVA FROZEN!", "color": Color(0.45, 0.95, 1.0), "life": 1.1})
+			return
 		for l in _lanes:
 			if l["state"] == "warning":
 				l["state"] = "lava"
@@ -272,8 +310,12 @@ func _draw() -> void:
 			draw_rect(Rect2(Vector2(rx + 18, vp.y - 110), Vector2(lane_w - 36, 10)), Color(0.45, 0.88, 0.56, 0.9))
 
 	for g in _gems:
-		draw_circle(g["pos"], g["r"], Color(0.35, 0.92, 1.0))
-		draw_arc(g["pos"], g["r"] + 4.0, 0.0, TAU, 18, Color.WHITE, 2.5)
+		if g.get("kind", "ice") == "fireball":
+			draw_circle(g["pos"], g["r"], Color(1.0, 0.35, 0.12))
+			draw_arc(g["pos"], g["r"] + 3.0, 0.0, TAU, 18, Color(1.0, 0.84, 0.25), 3.0)
+		else:
+			draw_circle(g["pos"], g["r"], Color(0.35, 0.92, 1.0))
+			draw_arc(g["pos"], g["r"] + 4.0, 0.0, TAU, 18, Color.WHITE, 2.5)
 
 	BackdropHelper.draw_player_halos(self, vp)
 	for p in _get_player_feet_or_cursors(vp):

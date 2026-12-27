@@ -13,6 +13,8 @@ var _last_packet_time: float = -10.0
 var _last_video_time: float = -10.0
 var camera_connected: bool = false
 var has_video_feed: bool = false
+var demo_mode: bool = false
+var _demo_time: float = 0.0
 var camera_texture: ImageTexture = null
 var _video_image := Image.new()
 
@@ -31,6 +33,9 @@ var _using_joypad: Array[bool] = [false, false]
 func _ready() -> void:
 	bind_port(GameState.udp_port)
 	bind_video_port(GameState.video_port)
+	if "--demo" in OS.get_cmdline_user_args():
+		demo_mode = true
+		GameState.player_count = 2
 
 
 func bind_port(port: int) -> void:
@@ -59,10 +64,13 @@ func _process(delta: float) -> void:
 
 	_poll_udp(now, dt)
 	_poll_video(now)
-	_update_fallback(dt)
+	if demo_mode:
+		_update_demo(dt)
+	else:
+		_update_fallback(dt)
 
 	has_video_feed = (now - _last_video_time) <= CAMERA_TIMEOUT_SEC
-	var is_cam := (now - _last_packet_time) <= CAMERA_TIMEOUT_SEC
+	var is_cam := demo_mode or ((now - _last_packet_time) <= CAMERA_TIMEOUT_SEC)
 	if is_cam != camera_connected:
 		camera_connected = is_cam
 		camera_status_changed.emit(camera_connected)
@@ -126,6 +134,37 @@ func _poll_video(now: float) -> void:
 		else:
 			camera_texture.update(_video_image)
 		_last_video_time = now
+
+
+func _update_demo(dt: float) -> void:
+	_demo_time += dt
+	var next_players: Array[Dictionary] = []
+	var count := GameState.player_count
+	for i in range(count):
+		var base_x := 0.30 if (count == 2 and i == 0) else (0.70 if count == 2 else 0.50)
+		var ph := _demo_time * (2.4 + float(i) * 0.5) + float(i) * 1.7
+		var head := Vector2(base_x + sin(ph * 0.6) * 0.14, 0.30 + sin(ph * 1.3) * 0.04)
+		var lh := Vector2(clampf(head.x - 0.14 + sin(ph * 2.1) * 0.16, 0.05, 0.95), clampf(0.48 + cos(ph * 2.5) * 0.24, 0.12, 0.88))
+		var rh := Vector2(clampf(head.x + 0.14 + cos(ph * 2.3) * 0.16, 0.05, 0.95), clampf(0.46 + sin(ph * 2.7) * 0.24, 0.12, 0.88))
+		var lf := Vector2(clampf(head.x - 0.06, 0.05, 0.95), 0.80 - maxf(0.0, sin(ph * 1.8)) * 0.18)
+		var rf := Vector2(clampf(head.x + 0.06, 0.05, 0.95), 0.80 - maxf(0.0, cos(ph * 1.8)) * 0.18)
+		var prev_p: Dictionary = players[i] if i < players.size() else {}
+		var entry: Dictionary = {
+			"id": i,
+			"head": head,
+			"left_hand": lh,
+			"right_hand": rh,
+			"left_foot": lf,
+			"right_foot": rf,
+		}
+		for joint in JOINT_NAMES:
+			var vel_key: String = str(joint) + "_vel"
+			if prev_p.has(joint) and prev_p[joint] != null:
+				entry[vel_key] = ((entry[joint] as Vector2) - (prev_p[joint] as Vector2)) / dt
+			else:
+				entry[vel_key] = Vector2.ZERO
+		next_players.append(entry)
+	players = next_players
 
 
 func _update_fallback(dt: float) -> void:

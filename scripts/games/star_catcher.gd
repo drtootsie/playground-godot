@@ -1,6 +1,8 @@
 extends Control
 
 const GameOverOverlayScript := preload("res://scripts/ui/game_over_overlay.gd")
+const CountdownOverlayScript := preload("res://scripts/ui/countdown_overlay.gd")
+const PauseOverlayScript := preload("res://scripts/ui/pause_overlay.gd")
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const ROUND_TIME := 60.0
 const PLAYER_COLORS := [Color(0.28, 0.88, 1.0), Color(0.96, 0.45, 0.85)]
@@ -11,8 +13,11 @@ var _best_streak: int = 0
 var _time_left: float = ROUND_TIME
 var _spawn_timer: float = 0.4
 var _shake: float = 0.0
+var _magnet_timer: float = 0.0
 var _game_over: bool = false
+var _paused: bool = false
 
+var _bg_stars: Array[Dictionary] = []
 var _items: Array[Dictionary] = []
 var _particles: Array[Dictionary] = []
 var _popups: Array[Dictionary] = []
@@ -20,6 +25,8 @@ var _popups: Array[Dictionary] = []
 var _score_label: Label
 var _timer_label: Label
 var _overlay: Control
+var _countdown: Control
+var _pause_overlay: Control
 
 
 func _ready() -> void:
@@ -66,6 +73,18 @@ func _build_hud() -> void:
 	_overlay.hub_requested.connect(GameState.go_to_hub)
 	add_child(_overlay)
 
+	_countdown = CountdownOverlayScript.new()
+	add_child(_countdown)
+
+	_pause_overlay = PauseOverlayScript.new()
+	_pause_overlay.resume_requested.connect(func() -> void: _paused = false)
+	_pause_overlay.restart_requested.connect(_reset_game)
+	_pause_overlay.hub_requested.connect(GameState.go_to_hub)
+	add_child(_pause_overlay)
+
+	for _i in range(45):
+		_bg_stars.append({"x": randf(), "y": randf(), "r": randf_range(1.5, 3.5), "spd": randf_range(0.02, 0.07)})
+
 
 func _reset_game() -> void:
 	_score = 0
@@ -74,26 +93,38 @@ func _reset_game() -> void:
 	_time_left = ROUND_TIME
 	_spawn_timer = 0.35
 	_shake = 0.0
+	_magnet_timer = 0.0
 	_game_over = false
+	_paused = false
 	_items.clear()
 	_particles.clear()
 	_popups.clear()
 	_overlay.visible = false
+	_pause_overlay.visible = false
+	_countdown.start()
 	_update_hud()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not _game_over:
-		GameState.go_to_hub()
+	if event.is_action_pressed("ui_cancel") and not _game_over and not _countdown.active:
+		_paused = not _paused
+		if _paused:
+			_pause_overlay.open_pause()
+		else:
+			_pause_overlay.visible = false
 
 
 func _process(delta: float) -> void:
-	if _game_over:
+	if _game_over or _paused or _countdown.active:
+		queue_redraw()
 		return
 
 	var vp := get_viewport_rect().size
 	_time_left = maxf(0.0, _time_left - delta)
 	_shake = maxf(0.0, _shake - delta * 25.0)
+	_magnet_timer = maxf(0.0, _magnet_timer - delta)
+	for bs in _bg_stars:
+		bs["y"] = fmod(float(bs["y"]) + float(bs["spd"]) * delta, 1.0)
 
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
@@ -106,6 +137,10 @@ func _process(delta: float) -> void:
 		it["pos"].y += it["speed"] * delta
 		it["pos"].x += sin(it["pos"].y * 0.015 + it["phase"]) * it["sway"] * delta
 		it["rot"] += it["rot_vel"] * delta
+
+		if _magnet_timer > 0.0 and it["kind"] != "meteor" and not colliders.is_empty():
+			var target_pos: Vector2 = colliders[0]["pos"]
+			it["pos"] = (it["pos"] as Vector2).move_toward(target_pos, 320.0 * delta)
 
 		var hit := false
 		for c in colliders:
@@ -143,9 +178,11 @@ func _process(delta: float) -> void:
 func _spawn_item(vp: Vector2) -> void:
 	var roll := randf()
 	var kind := "star"
-	if roll < 0.22:
+	if roll < 0.20:
 		kind = "meteor"
-	elif roll > 0.88:
+	elif roll > 0.92:
+		kind = "magnet"
+	elif roll > 0.82:
 		kind = "comet"
 
 	_items.append({
@@ -170,6 +207,11 @@ func _on_item_hit(it: Dictionary) -> void:
 	else:
 		_streak += 1
 		_best_streak = maxi(_best_streak, _streak)
+		if it["kind"] == "magnet":
+			_magnet_timer = 6.0
+			AudioManager.play_sfx("fanfare", 1.15)
+			_popups.append({"pos": it["pos"], "text": "STAR MAGNET!", "color": Color(0.95, 0.45, 1.0), "life": 1.1})
+			return
 		var pts := 30 if it["kind"] == "comet" else 10
 		_score += pts
 		AudioManager.play_combo(mini(_streak, 10))
@@ -210,6 +252,8 @@ func _draw() -> void:
 	var shake_off := Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
 	draw_set_transform(shake_off, 0.0, Vector2.ONE)
 	BackdropHelper.draw_backdrop(self, vp, Color(0.05, 0.06, 0.15), 0.46)
+	for bs in _bg_stars:
+		draw_circle(Vector2(bs["x"] * vp.x, bs["y"] * vp.y), bs["r"], Color(1, 1, 1, 0.35))
 
 	for p in _particles:
 		var a := clampf(p["life"] / p["max_life"], 0.0, 1.0)
@@ -226,6 +270,9 @@ func _draw() -> void:
 		if it["kind"] == "meteor":
 			draw_circle(it["pos"], it["radius"], Color(0.88, 0.22, 0.25))
 			draw_arc(it["pos"], it["radius"], 0.0, TAU, 16, Color(1.0, 0.55, 0.25), 3.0)
+		elif it["kind"] == "magnet":
+			draw_circle(it["pos"], it["radius"], Color(0.85, 0.28, 0.95))
+			draw_arc(it["pos"], it["radius"] + 5.0, 0.0, TAU, 18, Color.WHITE, 3.0)
 		else:
 			var col := Color(0.42, 0.94, 1.0) if it["kind"] == "comet" else Color(1.0, 0.85, 0.22)
 			_draw_star(it["pos"], it["radius"], it["radius"] * 0.45, it["rot"], col)

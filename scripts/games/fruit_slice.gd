@@ -1,6 +1,8 @@
 extends Control
 
 const GameOverOverlayScript := preload("res://scripts/ui/game_over_overlay.gd")
+const CountdownOverlayScript := preload("res://scripts/ui/countdown_overlay.gd")
+const PauseOverlayScript := preload("res://scripts/ui/pause_overlay.gd")
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const ROUND_TIME := 60.0
 const GRAVITY := 780.0
@@ -22,10 +24,13 @@ var _combo_timer: float = 0.0
 var _time_left: float = ROUND_TIME
 var _spawn_timer: float = 0.6
 var _shake: float = 0.0
+var _frenzy_timer: float = 0.0
 var _game_over: bool = false
+var _paused: bool = false
 
 var _fruits: Array[Dictionary] = []
 var _halves: Array[Dictionary] = []
+var _splats: Array[Dictionary] = []
 var _particles: Array[Dictionary] = []
 var _popups: Array[Dictionary] = []
 var _trails: Dictionary = {}
@@ -34,6 +39,8 @@ var _score_label: Label
 var _timer_label: Label
 var _combo_label: Label
 var _overlay: Control
+var _countdown: Control
+var _pause_overlay: Control
 
 
 func _ready() -> void:
@@ -87,6 +94,15 @@ func _build_hud() -> void:
 	_overlay.hub_requested.connect(GameState.go_to_hub)
 	add_child(_overlay)
 
+	_countdown = CountdownOverlayScript.new()
+	add_child(_countdown)
+
+	_pause_overlay = PauseOverlayScript.new()
+	_pause_overlay.resume_requested.connect(func() -> void: _paused = false)
+	_pause_overlay.restart_requested.connect(_reset_game)
+	_pause_overlay.hub_requested.connect(GameState.go_to_hub)
+	add_child(_pause_overlay)
+
 
 func _reset_game() -> void:
 	_score = 0
@@ -96,28 +112,39 @@ func _reset_game() -> void:
 	_time_left = ROUND_TIME
 	_spawn_timer = 0.5
 	_shake = 0.0
+	_frenzy_timer = 0.0
 	_game_over = false
+	_paused = false
 	_fruits.clear()
 	_halves.clear()
+	_splats.clear()
 	_particles.clear()
 	_popups.clear()
 	_trails.clear()
 	_overlay.visible = false
+	_pause_overlay.visible = false
+	_countdown.start()
 	_update_hud()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not _game_over:
-		GameState.go_to_hub()
+	if event.is_action_pressed("ui_cancel") and not _game_over and not _countdown.active:
+		_paused = not _paused
+		if _paused:
+			_pause_overlay.open_pause()
+		else:
+			_pause_overlay.visible = false
 
 
 func _process(delta: float) -> void:
-	if _game_over:
+	if _game_over or _paused or _countdown.active:
+		queue_redraw()
 		return
 
 	var vp := get_viewport_rect().size
 	_time_left = maxf(0.0, _time_left - delta)
 	_shake = maxf(0.0, _shake - delta * 28.0)
+	_frenzy_timer = maxf(0.0, _frenzy_timer - delta)
 
 	if _combo > 0:
 		_combo_timer -= delta
@@ -127,7 +154,12 @@ func _process(delta: float) -> void:
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
 		_spawn_wave(vp)
-		_spawn_timer = randf_range(0.85, 1.45)
+		_spawn_timer = randf_range(0.35, 0.60) if _frenzy_timer > 0.0 else randf_range(0.85, 1.45)
+
+	for i in range(_splats.size() - 1, -1, -1):
+		_splats[i]["life"] -= delta
+		if _splats[i]["life"] <= 0.0:
+			_splats.remove_at(i)
 
 	_update_trails(vp)
 	_update_fruits(delta, vp)
@@ -215,8 +247,16 @@ func _on_fruit_sliced(f: Dictionary, dir: Vector2) -> void:
 	_combo_timer = 0.85
 	_best_combo = maxi(_best_combo, _combo)
 	var bonus := 5 * maxi(0, _combo - 1)
-	var gained := int(f["points"]) + bonus
+	var mult := 2 if _frenzy_timer > 0.0 else 1
+	var gained := (int(f["points"]) + bonus) * mult
 	_score += gained
+
+	if _combo >= 5 and _frenzy_timer <= 0.0:
+		_frenzy_timer = 6.0
+		AudioManager.play_sfx("fanfare", 1.2)
+		_popups.append({"pos": Vector2(get_viewport_rect().size.x * 0.5, 160.0), "text": "FRENZY 2x!", "color": Color(1.0, 0.45, 0.95), "life": 1.4})
+
+	_splats.append({"pos": f["pos"], "color": f["color"], "r": float(f["radius"]) * 1.15, "life": 3.5, "max_life": 3.5})
 
 	AudioManager.play_sfx("slice", randf_range(0.92, 1.12))
 	if _combo >= 2:
@@ -336,6 +376,13 @@ func _draw() -> void:
 	var shake_off := Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
 	draw_set_transform(shake_off, 0.0, Vector2.ONE)
 	BackdropHelper.draw_backdrop(self, vp, Color(0.08, 0.10, 0.19), 0.46)
+	if _frenzy_timer > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.95, 0.25, 0.75, 0.12))
+
+	for sp in _splats:
+		var sa := clampf(sp["life"] / sp["max_life"], 0.0, 1.0) * 0.35
+		var sc: Color = sp["color"]
+		draw_circle(sp["pos"], sp["r"], Color(sc.r, sc.g, sc.b, sa))
 
 	for p in _particles:
 		var a := clampf(p["life"] / p["max_life"], 0.0, 1.0)

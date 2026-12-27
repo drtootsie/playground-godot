@@ -1,6 +1,8 @@
 extends Control
 
 const GameOverOverlayScript := preload("res://scripts/ui/game_over_overlay.gd")
+const CountdownOverlayScript := preload("res://scripts/ui/countdown_overlay.gd")
+const PauseOverlayScript := preload("res://scripts/ui/pause_overlay.gd")
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const BALLOON_GRAVITY := 240.0
 const BALLOON_COLORS := [
@@ -14,6 +16,9 @@ const PLAYER_COLORS := [Color(0.28, 0.88, 1.0), Color(0.96, 0.45, 0.85)]
 var _bounces: int = 0
 var _hearts: int = 3
 var _game_over: bool = false
+var _paused: bool = false
+var _wind_x: float = 0.0
+var _wind_timer: float = 0.0
 var _balloons: Array[Dictionary] = []
 var _confetti: Array[Dictionary] = []
 var _popups: Array[Dictionary] = []
@@ -21,6 +26,8 @@ var _popups: Array[Dictionary] = []
 var _score_label: Label
 var _hearts_label: Label
 var _overlay: Control
+var _countdown: Control
+var _pause_overlay: Control
 
 
 func _ready() -> void:
@@ -67,39 +74,66 @@ func _build_hud() -> void:
 	_overlay.hub_requested.connect(GameState.go_to_hub)
 	add_child(_overlay)
 
+	_countdown = CountdownOverlayScript.new()
+	add_child(_countdown)
+
+	_pause_overlay = PauseOverlayScript.new()
+	_pause_overlay.resume_requested.connect(func() -> void: _paused = false)
+	_pause_overlay.restart_requested.connect(_reset_game)
+	_pause_overlay.hub_requested.connect(GameState.go_to_hub)
+	add_child(_pause_overlay)
+
 
 func _reset_game() -> void:
 	_bounces = 0
 	_hearts = 3
 	_game_over = false
+	_paused = false
+	_wind_x = 0.0
+	_wind_timer = 0.0
 	_balloons.clear()
 	_confetti.clear()
 	_popups.clear()
 	_overlay.visible = false
+	_pause_overlay.visible = false
 	var vp := get_viewport_rect().size
-	_spawn_balloon(vp, 0)
+	_spawn_balloon(vp, 0, "normal")
+	_countdown.start()
 	_update_hud()
 
 
-func _spawn_balloon(vp: Vector2, color_idx: int) -> void:
+func _spawn_balloon(vp: Vector2, color_idx: int, kind: String = "normal") -> void:
 	var w := maxf(vp.x, 1280.0)
+	var r := 60.0 if kind == "giant" else (38.0 if kind == "gold" else 48.0)
+	var col: Color = Color(1.0, 0.86, 0.22) if kind == "gold" else (Color(1.0, 0.42, 0.56) if kind == "heart" else BALLOON_COLORS[color_idx % BALLOON_COLORS.size()])
 	_balloons.append({
+		"kind": kind,
 		"pos": Vector2(randf_range(w * 0.25, w * 0.75), 140.0),
 		"vel": Vector2(randf_range(-110.0, 110.0), 40.0),
-		"radius": 48.0,
-		"color": BALLOON_COLORS[color_idx % BALLOON_COLORS.size()],
+		"radius": r,
+		"color": col,
 		"cooldown": 0.0,
 	})
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not _game_over:
-		GameState.go_to_hub()
+	if event.is_action_pressed("ui_cancel") and not _game_over and not _countdown.active:
+		_paused = not _paused
+		if _paused:
+			_pause_overlay.open_pause()
+		else:
+			_pause_overlay.visible = false
 
 
 func _process(delta: float) -> void:
-	if _game_over:
+	if _game_over or _paused or _countdown.active:
+		queue_redraw()
 		return
+
+	if _wind_timer > 0.0:
+		_wind_timer -= delta
+		if _wind_timer <= 0.0:
+			_wind_x = 0.0
 
 	var vp := get_viewport_rect().size
 	var colliders := MotionBridge.get_body_colliders(vp)
@@ -108,6 +142,7 @@ func _process(delta: float) -> void:
 		var b: Dictionary = _balloons[i]
 		b["cooldown"] = maxf(0.0, b["cooldown"] - delta)
 		b["vel"].y = minf(b["vel"].y + BALLOON_GRAVITY * delta, 360.0)
+		b["vel"].x += _wind_x * delta
 		b["vel"].x *= (1.0 - 0.35 * delta)
 		b["pos"] += b["vel"] * delta
 
@@ -136,7 +171,7 @@ func _process(delta: float) -> void:
 					b["vel"] = Vector2(push_dir.x * 260.0 + extra_vel.x, -randf_range(380.0, 460.0))
 					b["vel"].x = clampf(b["vel"].x, -420.0, 420.0)
 					b["cooldown"] = 0.20
-					_on_balloon_bounced(b["pos"], b["color"])
+					_on_balloon_bounced(b, b["pos"], b["color"])
 					break
 
 		# Floor touch = lose a heart
@@ -163,10 +198,14 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-func _on_balloon_bounced(pos: Vector2, col: Color) -> void:
-	_bounces += 1
+func _on_balloon_bounced(b: Dictionary, pos: Vector2, col: Color) -> void:
+	var pts := 3 if b.get("kind", "normal") == "gold" else 1
+	_bounces += pts
+	if b.get("kind", "normal") == "heart" and _hearts < 3:
+		_hearts += 1
+		_popups.append({"pos": pos - Vector2(0, 30), "text": "+1 HEART!", "color": Color(1.0, 0.45, 0.60), "life": 1.0})
 	AudioManager.play_sfx("boop", clampf(0.95 + float(_bounces % 10) * 0.04, 0.9, 1.45))
-	_popups.append({"pos": pos, "text": "BOOP! %d" % _bounces, "color": Color.WHITE, "life": 0.65})
+	_popups.append({"pos": pos, "text": "+%d BOOP!" % pts, "color": Color.WHITE, "life": 0.65})
 	for _i in range(8):
 		var ang := randf_range(0.0, TAU)
 		_confetti.append({
@@ -179,12 +218,16 @@ func _on_balloon_bounced(pos: Vector2, col: Color) -> void:
 		})
 
 	var vp := get_viewport_rect().size
-	if _bounces == 10 and _balloons.size() < 2:
-		_spawn_balloon(vp, 1)
-		_popups.append({"pos": Vector2(vp.x * 0.5, 180.0), "text": "+1 BALLOON!", "color": Color(1.0, 0.85, 0.25), "life": 1.2})
-	elif _bounces == 25 and _balloons.size() < 3:
-		_spawn_balloon(vp, 2)
-		_popups.append({"pos": Vector2(vp.x * 0.5, 180.0), "text": "TRIPLE BALLOONS!", "color": Color(1.0, 0.85, 0.25), "life": 1.2})
+	if _bounces >= 10 and _balloons.size() < 2:
+		_spawn_balloon(vp, 1, "gold")
+		_popups.append({"pos": Vector2(vp.x * 0.5, 180.0), "text": "+GOLD BALLOON (3x)!", "color": Color(1.0, 0.85, 0.25), "life": 1.2})
+	elif _bounces >= 25 and _balloons.size() < 3:
+		_spawn_balloon(vp, 2, "heart")
+		_popups.append({"pos": Vector2(vp.x * 0.5, 180.0), "text": "+HEART BALLOON!", "color": Color(1.0, 0.45, 0.65), "life": 1.2})
+	if _bounces > 0 and _bounces % 15 == 0 and _wind_timer <= 0.0:
+		_wind_x = 140.0 if randf() < 0.5 else -140.0
+		_wind_timer = 4.0
+		_popups.append({"pos": Vector2(vp.x * 0.5, 220.0), "text": "WIND GUST!", "color": Color(0.55, 0.90, 1.0), "life": 1.1})
 
 
 func _on_balloon_dropped(b: Dictionary, vp: Vector2) -> void:

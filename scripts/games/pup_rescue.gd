@@ -2,6 +2,8 @@ extends Control
 
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const GameOverOverlayScript := preload("res://scripts/ui/game_over_overlay.gd")
+const CountdownOverlayScript := preload("res://scripts/ui/countdown_overlay.gd")
+const PauseOverlayScript := preload("res://scripts/ui/pause_overlay.gd")
 const ROUND_TIME := 75.0
 const PLAYER_COLORS := [Color(0.28, 0.88, 1.0), Color(0.96, 0.45, 0.85)]
 
@@ -9,6 +11,7 @@ const MISSIONS := [
 	{"id": "fire", "pup": "BLAZE THE FIRE PUP", "prompt": "Wave hands over FLAMES to spray water!", "color": Color(1.0, 0.42, 0.18)},
 	{"id": "sky", "pup": "DASH THE SKY PUP", "prompt": "Catch parachuting KITTENS before they land!", "color": Color(0.95, 0.45, 0.82)},
 	{"id": "rock", "pup": "RUBBLE THE DIG PUP", "prompt": "Punch BOULDERS to clear the road!", "color": Color(1.0, 0.82, 0.22)},
+	{"id": "treats", "pup": "SPLASH THE WATER PUP", "prompt": "Grab falling GOLDEN PUP BONES for 2x!", "color": Color(0.35, 0.92, 1.0)},
 ]
 
 var _score: int = 0
@@ -18,6 +21,7 @@ var _mission_timer: float = 25.0
 var _time_left: float = ROUND_TIME
 var _spawn_timer: float = 0.4
 var _game_over: bool = false
+var _paused: bool = false
 
 var _targets: Array[Dictionary] = []
 var _particles: Array[Dictionary] = []
@@ -27,6 +31,8 @@ var _score_label: Label
 var _timer_label: Label
 var _mission_label: Label
 var _overlay: Control
+var _countdown: Control
+var _pause_overlay: Control
 
 
 func _ready() -> void:
@@ -81,6 +87,15 @@ func _build_hud() -> void:
 	_overlay.hub_requested.connect(GameState.go_to_hub)
 	add_child(_overlay)
 
+	_countdown = CountdownOverlayScript.new()
+	add_child(_countdown)
+
+	_pause_overlay = PauseOverlayScript.new()
+	_pause_overlay.resume_requested.connect(func() -> void: _paused = false)
+	_pause_overlay.restart_requested.connect(_reset_game)
+	_pause_overlay.hub_requested.connect(GameState.go_to_hub)
+	add_child(_pause_overlay)
+
 
 func _reset_game() -> void:
 	_score = 0
@@ -90,21 +105,29 @@ func _reset_game() -> void:
 	_time_left = ROUND_TIME
 	_spawn_timer = 0.4
 	_game_over = false
+	_paused = false
 	_targets.clear()
 	_particles.clear()
 	_popups.clear()
 	_overlay.visible = false
+	_pause_overlay.visible = false
+	_countdown.start()
 	AudioManager.play_sfx("siren", 1.1)
 	_update_hud()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and not _game_over:
-		GameState.go_to_hub()
+	if event.is_action_pressed("ui_cancel") and not _game_over and not _countdown.active:
+		_paused = not _paused
+		if _paused:
+			_pause_overlay.open_pause()
+		else:
+			_pause_overlay.visible = false
 
 
 func _process(delta: float) -> void:
-	if _game_over:
+	if _game_over or _paused or _countdown.active:
+		queue_redraw()
 		return
 
 	var vp := get_viewport_rect().size
@@ -128,7 +151,7 @@ func _process(delta: float) -> void:
 
 	for i in range(_targets.size() - 1, -1, -1):
 		var t: Dictionary = _targets[i]
-		if mission_id == "sky":
+		if mission_id == "sky" or mission_id == "treats":
 			t["pos"].y += t["speed"] * delta
 			t["pos"].x += sin(t["pos"].y * 0.02 + t["phase"]) * 45.0 * delta
 		elif mission_id == "rock":
@@ -186,9 +209,9 @@ func _spawn_target(vp: Vector2) -> void:
 			"radius": 44.0,
 			"hp": 1,
 		})
-	elif mission_id == "sky":
+	elif mission_id == "sky" or mission_id == "treats":
 		_targets.append({
-			"kind": "sky",
+			"kind": mission_id,
 			"pos": Vector2(randf_range(vp.x * 0.14, vp.x * 0.86), -35.0),
 			"speed": randf_range(135.0, 210.0),
 			"phase": randf_range(0.0, TAU),
@@ -209,7 +232,7 @@ func _spawn_target(vp: Vector2) -> void:
 
 func _on_target_rescued(t: Dictionary, mission_id: String) -> void:
 	_rescues += 1
-	var pts := 15 if mission_id == "fire" else 20
+	var pts := 30 if mission_id == "treats" else (15 if mission_id == "fire" else 20)
 	_score += pts
 	if mission_id == "fire":
 		AudioManager.play_sfx("splash")
@@ -273,12 +296,24 @@ func _draw() -> void:
 			draw_circle(pos, r * 0.72, Color(1.0, 0.84, 0.45))
 			draw_circle(pos + Vector2(-10, -14), 7.0, Color(1.0, 0.72, 0.35))
 			draw_circle(pos + Vector2(10, -14), 7.0, Color(1.0, 0.72, 0.35))
+		elif t["kind"] == "treats":
+			draw_rect(Rect2(pos + Vector2(-24, -10), Vector2(48, 20)), Color(1.0, 0.88, 0.35))
+			draw_circle(pos + Vector2(-24, -10), 10.0, Color(1.0, 0.88, 0.35))
+			draw_circle(pos + Vector2(-24, 10), 10.0, Color(1.0, 0.88, 0.35))
+			draw_circle(pos + Vector2(24, -10), 10.0, Color(1.0, 0.88, 0.35))
+			draw_circle(pos + Vector2(24, 10), 10.0, Color(1.0, 0.88, 0.35))
 		else:
 			draw_circle(pos, r, Color(0.54, 0.46, 0.38))
 			draw_arc(pos, r, 0.0, TAU, 12, Color(0.85, 0.76, 0.62), 3.0)
 
 	BackdropHelper.draw_player_halos(self, vp)
-	for h in MotionBridge.get_hand_pointers(vp):
+	var hands := MotionBridge.get_hand_pointers(vp)
+	if MISSIONS[_mission_idx]["id"] == "fire" and not hands.is_empty():
+		for t in _targets:
+			for h in hands:
+				if (h["pos"] as Vector2).distance_to(t["pos"]) < 260.0:
+					draw_line(h["pos"], t["pos"], Color(0.35, 0.88, 1.0, 0.75), 6.0, true)
+	for h in hands:
 		var col: Color = PLAYER_COLORS[int(h["player_id"]) % PLAYER_COLORS.size()]
 		draw_circle(h["pos"], 16.0, Color(col.r, col.g, col.b, 0.4))
 		draw_circle(h["pos"], 9.0, col)

@@ -12,6 +12,11 @@ var _player_btn: Button
 var _mirror_btn: Button
 var _mute_btn: Button
 var _trophy_btn: Button
+var _hat_btn: Button
+var _color_btn: Button
+var _filter_btn: Button
+var _demo_btn: Button
+var _stats_label: Label
 var _setup_modal: PanelContainer
 var _setup_ip_label: Label
 var _trophy_modal: PanelContainer
@@ -119,6 +124,34 @@ func _build_ui() -> void:
 	var setup_btn := _make_pill_button("TV Setup", Color(0.20, 0.52, 0.82), 112)
 	setup_btn.pressed.connect(_toggle_setup_modal)
 	top_bar.add_child(setup_btn)
+
+	# Kid Profile & Customization Strip
+	var custom_bar := HBoxContainer.new()
+	custom_bar.add_theme_constant_override("separation", 10)
+	root_vbox.add_child(custom_bar)
+
+	_stats_label = Label.new()
+	_stats_label.text = "★ %d Stars   •   %d Games Played" % [GameState.total_stars, GameState.games_played]
+	_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_stats_label.add_theme_font_size_override("font_size", 16)
+	_stats_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.35))
+	custom_bar.add_child(_stats_label)
+
+	_color_btn = _make_pill_button("P1 Color: %s" % GameState.KID_COLORS[GameState.player_color_idx[0]]["name"], Color(0.24, 0.34, 0.56), 145)
+	_color_btn.pressed.connect(_cycle_p1_color)
+	custom_bar.add_child(_color_btn)
+
+	_hat_btn = _make_pill_button("AR Hat: %s" % GameState.get_player_hat(0).capitalize(), Color(0.38, 0.26, 0.56), 145)
+	_hat_btn.pressed.connect(_cycle_p1_hat)
+	custom_bar.add_child(_hat_btn)
+
+	_filter_btn = _make_pill_button("Filter: %s" % GameState.camera_filter.capitalize(), Color(0.22, 0.44, 0.50), 130)
+	_filter_btn.pressed.connect(_cycle_filter)
+	custom_bar.add_child(_filter_btn)
+
+	_demo_btn = _make_pill_button("Demo Bot: %s" % ("ON" if MotionBridge.demo_mode else "OFF"), Color(0.34, 0.34, 0.44), 135)
+	_demo_btn.pressed.connect(_toggle_demo)
+	custom_bar.add_child(_demo_btn)
 
 	# 5-Game Grid (3 columns x 2 rows)
 	var grid := GridContainer.new()
@@ -352,6 +385,34 @@ func _toggle_mute() -> void:
 	_mute_btn.text = "Sound: %s" % ("OFF" if AudioManager.muted else "ON")
 	if not AudioManager.muted:
 		AudioManager.play_sfx("select")
+
+
+func _cycle_p1_color() -> void:
+	GameState.player_color_idx[0] = (GameState.player_color_idx[0] + 1) % GameState.KID_COLORS.size()
+	GameState.save_data()
+	_color_btn.text = "P1 Color: %s" % GameState.KID_COLORS[GameState.player_color_idx[0]]["name"]
+	AudioManager.play_sfx("select")
+
+
+func _cycle_p1_hat() -> void:
+	GameState.player_hat_idx[0] = (GameState.player_hat_idx[0] + 1) % GameState.AR_HATS.size()
+	GameState.save_data()
+	_hat_btn.text = "AR Hat: %s" % GameState.get_player_hat(0).capitalize()
+	AudioManager.play_sfx("select")
+
+
+func _cycle_filter() -> void:
+	var idx := GameState.CAMERA_FILTERS.find(GameState.camera_filter)
+	GameState.camera_filter = GameState.CAMERA_FILTERS[(idx + 1) % GameState.CAMERA_FILTERS.size()]
+	GameState.save_data()
+	_filter_btn.text = "Filter: %s" % GameState.camera_filter.capitalize()
+	AudioManager.play_sfx("select")
+
+
+func _toggle_demo() -> void:
+	MotionBridge.demo_mode = not MotionBridge.demo_mode
+	_demo_btn.text = "Demo Bot: %s" % ("ON" if MotionBridge.demo_mode else "OFF")
+	AudioManager.play_sfx("select")
 
 
 func _on_camera_status_changed(connected: bool) -> void:
