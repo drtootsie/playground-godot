@@ -18,11 +18,18 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-MODEL_URL = (
-    "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
-    "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
-)
-DEFAULT_MODEL_PATH = Path(__file__).resolve().parent / "models" / "pose_landmarker_lite.task"
+MODEL_URLS = {
+    "full": (
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+        "pose_landmarker_full/float16/latest/pose_landmarker_full.task"
+    ),
+    "lite": (
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+        "pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+    ),
+}
+MODELS_DIR = Path(__file__).resolve().parent / "models"
+DEFAULT_MODEL_PATH = MODELS_DIR / "pose_landmarker_full.task"
 
 # MediaPipe PoseLandmark indices
 NOSE = 0
@@ -44,13 +51,14 @@ def clamp01(value: float) -> float:
     return max(0.0, min(1.0, float(value)))
 
 
-def ensure_model(model_path: Path = DEFAULT_MODEL_PATH) -> Path:
-    """Download the MediaPipe PoseLandmarker lite model if missing."""
+def ensure_model(model_path: Path = DEFAULT_MODEL_PATH, tier: str = "full") -> Path:
+    """Download the requested MediaPipe PoseLandmarker model if missing."""
     if model_path.exists() and model_path.stat().st_size > 100_000:
         return model_path
     model_path.parent.mkdir(parents=True, exist_ok=True)
-    print(f"[vision_bridge] Downloading pose model to {model_path} ...")
-    urllib.request.urlretrieve(MODEL_URL, str(model_path))
+    url = MODEL_URLS.get(tier, MODEL_URLS["full"])
+    print(f"[vision_bridge] Downloading {tier} pose model to {model_path} ...")
+    urllib.request.urlretrieve(url, str(model_path))
     print("[vision_bridge] Model ready.")
     return model_path
 
@@ -275,7 +283,9 @@ def run_bridge(args: argparse.Namespace) -> int:
     from mediapipe.tasks.python import BaseOptions
     from mediapipe.tasks.python import vision
 
-    model_path = ensure_model(Path(args.model))
+    tier = "lite" if args.lite else "full"
+    chosen_path = (MODELS_DIR / "pose_landmarker_lite.task") if args.lite and args.model == str(DEFAULT_MODEL_PATH) else Path(args.model)
+    model_path = ensure_model(chosen_path, tier=tier)
 
     options = vision.PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(model_path)),
@@ -405,6 +415,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--smooth", type=float, default=0.45, help="EMA smoothing alpha 0.05..1.0")
     parser.add_argument("--no-mirror", action="store_true", help="Disable horizontal mirroring")
     parser.add_argument("--no-preview", action="store_true", help="Run headless without preview window")
+    parser.add_argument("--lite", action="store_true", help="Use faster lite model (default uses full model for kid accuracy)")
     parser.add_argument("--model", default=str(DEFAULT_MODEL_PATH), help="Path to .task pose model")
     return parser.parse_args(argv)
 
