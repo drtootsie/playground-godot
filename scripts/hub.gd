@@ -24,8 +24,9 @@ var _trophy_list_label: Label
 var _bg_time: float = 0.0
 var _orbs: Array[Dictionary] = []
 
-var _hover_game_id: String = ""
+var _hover_target: Control = null
 var _hover_progress: float = 0.0
+var _all_hover_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -168,6 +169,8 @@ func _build_ui() -> void:
 	_demo_btn = _make_pill_button("Demo Bot: %s" % ("ON" if MotionBridge.demo_mode else "OFF"), Color(0.34, 0.34, 0.44), 135)
 	_demo_btn.pressed.connect(_toggle_demo)
 	custom_bar.add_child(_demo_btn)
+
+	_all_hover_buttons = [_player_btn, _mirror_btn, _trophy_btn, _mute_btn, setup_btn, _color_btn, _hat_btn, _filter_btn, _demo_btn]
 
 	# 5-Game Grid (3 columns x 2 rows)
 	var grid := GridContainer.new()
@@ -447,39 +450,50 @@ func _process(delta: float) -> void:
 
 
 func _update_hand_hover(delta: float) -> void:
-	if _setup_modal.visible or _trophy_modal.visible or not MotionBridge.camera_connected:
-		_hover_game_id = ""
+	if not MotionBridge.camera_connected:
+		_hover_target = null
 		_hover_progress = 0.0
 		return
 
 	var vp_size := get_viewport_rect().size
 	var hands := MotionBridge.get_hand_pointers(vp_size)
-	var hit_id := ""
-	for gid in GAME_ORDER:
-		var card: Button = _cards[gid]
-		var rect := card.get_global_rect()
+	var candidates: Array[Button] = []
+	if _setup_modal.visible or _trophy_modal.visible:
+		var active_modal := _setup_modal if _setup_modal.visible else _trophy_modal
+		for child in active_modal.find_children("*", "Button", true, false):
+			if child is Button and child.visible:
+				candidates.append(child as Button)
+	else:
+		for gid in GAME_ORDER:
+			candidates.append(_cards[gid])
+		for b in _all_hover_buttons:
+			candidates.append(b)
+
+	var hit_btn: Button = null
+	for btn in candidates:
+		var rect := btn.get_global_rect()
 		for h in hands:
 			if rect.has_point(h["pos"]):
-				hit_id = gid
+				hit_btn = btn
 				break
-		if hit_id != "":
+		if hit_btn != null:
 			break
 
-	if hit_id == "":
-		_hover_game_id = ""
-		_hover_progress = maxf(0.0, _hover_progress - delta * 2.0)
+	if hit_btn == null:
+		_hover_target = null
+		_hover_progress = maxf(0.0, _hover_progress - delta * 2.5)
 		return
 
-	if hit_id != _hover_game_id:
-		_hover_game_id = hit_id
+	if hit_btn != _hover_target:
+		_hover_target = hit_btn
 		_hover_progress = 0.0
 		AudioManager.play_sfx("hover")
 	else:
 		_hover_progress += delta / HOVER_LAUNCH_TIME
 		if _hover_progress >= 1.0:
 			_hover_progress = 0.0
-			AudioManager.play_sfx("select")
-			GameState.launch_game(_hover_game_id)
+			_hover_target = null
+			hit_btn.pressed.emit()
 
 
 func _draw() -> void:

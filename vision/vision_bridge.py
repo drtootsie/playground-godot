@@ -115,23 +115,38 @@ def extract_players(
 
 
 class PoseSmoother:
-    """Per-player exponential moving average (EMA) smoother."""
+    """Adaptive One-Euro style smoother + nearest-neighbor ID stability."""
 
     def __init__(self, alpha: float = 0.45) -> None:
-        self.alpha = max(0.05, min(1.0, alpha))
+        self.min_alpha = max(0.12, min(0.6, alpha * 0.5))
+        self.max_alpha = 0.92
         self._state: dict[int, dict[str, list[float]]] = {}
+        self._anchors: dict[int, float] = {}
 
     def smooth(self, players: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # Match incoming players to previous anchors to prevent P1/P2 color swaps
+        if len(players) == 2 and len(self._anchors) == 2 and 0 in self._anchors and 1 in self._anchors:
+            a0 = (players[0].get("head") or [0.5])[0]
+            a1 = (players[1].get("head") or [0.5])[0]
+            stay_cost = abs(a0 - self._anchors[0]) + abs(a1 - self._anchors[1])
+            swap_cost = abs(a0 - self._anchors[1]) + abs(a1 - self._anchors[0])
+            if swap_cost + 0.05 < stay_cost:
+                players[0]["id"], players[1]["id"] = players[1]["id"], players[0]["id"]
+                players.sort(key=lambda p: p["id"])
+
         active_ids = {p["id"] for p in players}
         for stale_id in list(self._state.keys()):
             if stale_id not in active_ids:
                 del self._state[stale_id]
+                self._anchors.pop(stale_id, None)
 
         smoothed: list[dict[str, Any]] = []
         for p in players:
             pid = p["id"]
             prev = self._state.setdefault(pid, {})
             out: dict[str, Any] = {"id": pid}
+            if p.get("head") is not None:
+                self._anchors[pid] = float(p["head"][0])
             for joint in ("head", "left_hand", "right_hand", "left_foot", "right_foot"):
                 val = p.get(joint)
                 if val is None:
@@ -139,8 +154,11 @@ class PoseSmoother:
                     continue
                 if joint in prev:
                     px, py = prev[joint]
-                    nx = self.alpha * val[0] + (1.0 - self.alpha) * px
-                    ny = self.alpha * val[1] + (1.0 - self.alpha) * py
+                    speed = ((val[0] - px) ** 2 + (val[1] - py) ** 2) ** 0.5
+                    # Adaptive alpha: steady when still, snappy when moving fast
+                    dyn_alpha = min(self.max_alpha, self.min_alpha + speed * 9.0)
+                    nx = dyn_alpha * val[0] + (1.0 - dyn_alpha) * px
+                    ny = dyn_alpha * val[1] + (1.0 - dyn_alpha) * py
                     pt = [round(nx, 4), round(ny, 4)]
                 else:
                     pt = [round(val[0], 4), round(val[1], 4)]
@@ -286,10 +304,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1", help="Target IP (127.0.0.1 or Google TV IP)")
     parser.add_argument("--port", type=int, default=4242, help="UDP pose port (default: 4242)")
     parser.add_argument("--video-port", type=int, default=4243, help="UDP JPEG video port (default: 4243)")
-    parser.add_argument("--video-fps", type=float, default=24.0, help="Live TV mirror video FPS (default: 24)")
-    parser.add_argument("--video-width", type=int, default=480, help="Video stream width (default: 480)")
-    parser.add_argument("--video-height", type=int, default=270, help="Video stream height (default: 270)")
-    parser.add_argument("--video-quality", type=int, default=62, help="JPEG quality 20..95 (default: 62)")
+    parser.add_argument("--video-fps", type=float, default=20.0, help="Live TV mirror video FPS (default: 20)")
+    parser.add_argument("--video-width", type=int, default=384, help="Video stream width (default: 384)")
+    parser.add_argument("--video-height", type=int, default=216, help="Video stream height (default: 216)")
+    parser.add_argument("--video-quality", type=int, default=58, help="JPEG quality 20..95 (default: 58)")
     parser.add_argument("--no-video", action="store_true", help="Disable live video stream to TV")
     parser.add_argument("--players", type=int, default=2, help="Max simultaneous players (default: 2)")
     parser.add_argument("--width", type=int, default=640, help="Capture width (default: 640)")

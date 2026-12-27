@@ -52,11 +52,12 @@ class VisionBridgeTests(unittest.TestCase):
     def test_smoother_reduces_jitter(self) -> None:
         smoother = PoseSmoother(alpha=0.5)
         frame1 = [{"id": 0, "head": [0.2, 0.2], "left_hand": None, "right_hand": None, "left_foot": None, "right_foot": None}]
-        frame2 = [{"id": 0, "head": [0.4, 0.2], "left_hand": None, "right_hand": None, "left_foot": None, "right_foot": None}]
+        # Tiny jitter (0.005) should be heavily smoothed
+        frame2 = [{"id": 0, "head": [0.205, 0.2], "left_hand": None, "right_hand": None, "left_foot": None, "right_foot": None}]
         out1 = smoother.smooth(frame1)
         out2 = smoother.smooth(frame2)
         self.assertEqual(out1[0]["head"], [0.2, 0.2])
-        self.assertEqual(out2[0]["head"], [0.3, 0.2])
+        self.assertLess(out2[0]["head"][0], 0.203)
 
     def test_build_packet_valid_json(self) -> None:
         pkt = build_packet([{"id": 0, "head": [0.5, 0.2]}], timestamp_ms=1234)

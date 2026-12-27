@@ -12,6 +12,8 @@ var _badge_label: Label
 var _again_btn: Button
 var _hub_btn: Button
 var _confetti: Array[Dictionary] = []
+var _hover_btn: Button = null
+var _hover_progress: float = 0.0
 
 
 func _ready() -> void:
@@ -128,7 +130,7 @@ func show_results(title_text: String, score: int, best: int, is_new_best: bool, 
 
 
 func _process(delta: float) -> void:
-	if not visible or _confetti.is_empty():
+	if not visible:
 		return
 	for i in range(_confetti.size() - 1, -1, -1):
 		var c: Dictionary = _confetti[i]
@@ -138,6 +140,31 @@ func _process(delta: float) -> void:
 		else:
 			c["vel"].y += 420.0 * delta
 			c["pos"] += c["vel"] * delta
+
+	if MotionBridge.camera_connected:
+		var hands := MotionBridge.get_hand_pointers(get_viewport_rect().size)
+		var hit_btn: Button = null
+		for btn in [_again_btn, _hub_btn]:
+			var rect: Rect2 = (btn as Button).get_global_rect()
+			for h in hands:
+				if rect.has_point(h["pos"]):
+					hit_btn = btn
+					break
+			if hit_btn != null:
+				break
+		if hit_btn == null:
+			_hover_btn = null
+			_hover_progress = maxf(0.0, _hover_progress - delta * 2.5)
+		elif hit_btn != _hover_btn:
+			_hover_btn = hit_btn
+			_hover_progress = 0.0
+			AudioManager.play_sfx("hover")
+		else:
+			_hover_progress += delta / 1.1
+			if _hover_progress >= 1.0:
+				_hover_progress = 0.0
+				_hover_btn = null
+				hit_btn.pressed.emit()
 	queue_redraw()
 
 
@@ -145,3 +172,8 @@ func _draw() -> void:
 	for c in _confetti:
 		var col: Color = c["color"]
 		draw_circle(c["pos"], c["r"], Color(col.r, col.g, col.b, clampf(c["life"], 0.0, 1.0)))
+	if MotionBridge.camera_connected:
+		for h in MotionBridge.get_hand_pointers(get_viewport_rect().size):
+			draw_circle(h["pos"], 12.0, Color(0.28, 0.88, 1.0, 0.8))
+			if _hover_progress > 0.02:
+				draw_arc(h["pos"], 24.0, -PI / 2.0, -PI / 2.0 + TAU * _hover_progress, 24, Color.WHITE, 4.0)

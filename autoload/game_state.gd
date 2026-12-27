@@ -87,6 +87,7 @@ var last_is_new_best: bool = false
 
 
 func _ready() -> void:
+	get_tree().set_quit_on_go_back(false)
 	load_save()
 
 

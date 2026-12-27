@@ -5,6 +5,10 @@ signal restart_requested
 signal hub_requested
 
 var _resume_btn: Button
+var _restart_btn: Button
+var _hub_btn: Button
+var _hover_btn: Button = null
+var _hover_progress: float = 0.0
 
 
 func _ready() -> void:
@@ -52,21 +56,21 @@ func _ready() -> void:
 	)
 	vbox.add_child(_resume_btn)
 
-	var restart_btn := _make_btn("Restart", Color(0.28, 0.45, 0.72))
-	restart_btn.pressed.connect(func() -> void:
+	_restart_btn = _make_btn("Restart", Color(0.28, 0.45, 0.72))
+	_restart_btn.pressed.connect(func() -> void:
 		visible = false
 		AudioManager.play_sfx("select")
 		restart_requested.emit()
 	)
-	vbox.add_child(restart_btn)
+	vbox.add_child(_restart_btn)
 
-	var hub_btn := _make_btn("Back to Hub", Color(0.35, 0.34, 0.50))
-	hub_btn.pressed.connect(func() -> void:
+	_hub_btn = _make_btn("Back to Hub", Color(0.35, 0.34, 0.50))
+	_hub_btn.pressed.connect(func() -> void:
 		visible = false
 		AudioManager.play_sfx("select")
 		hub_requested.emit()
 	)
-	vbox.add_child(hub_btn)
+	vbox.add_child(_hub_btn)
 
 
 func _make_btn(t: String, bg: Color) -> Button:
@@ -89,3 +93,40 @@ func _make_btn(t: String, bg: Color) -> Button:
 func open_pause() -> void:
 	visible = true
 	_resume_btn.grab_focus()
+
+
+func _process(delta: float) -> void:
+	if not visible or not MotionBridge.camera_connected:
+		return
+	var hands := MotionBridge.get_hand_pointers(get_viewport_rect().size)
+	var hit_btn: Button = null
+	for btn in [_resume_btn, _restart_btn, _hub_btn]:
+		var rect: Rect2 = (btn as Button).get_global_rect()
+		for h in hands:
+			if rect.has_point(h["pos"]):
+				hit_btn = btn
+				break
+		if hit_btn != null:
+			break
+	if hit_btn == null:
+		_hover_btn = null
+		_hover_progress = maxf(0.0, _hover_progress - delta * 2.5)
+	elif hit_btn != _hover_btn:
+		_hover_btn = hit_btn
+		_hover_progress = 0.0
+		AudioManager.play_sfx("hover")
+	else:
+		_hover_progress += delta / 1.1
+		if _hover_progress >= 1.0:
+			_hover_progress = 0.0
+			_hover_btn = null
+			hit_btn.pressed.emit()
+	queue_redraw()
+
+
+func _draw() -> void:
+	if MotionBridge.camera_connected:
+		for h in MotionBridge.get_hand_pointers(get_viewport_rect().size):
+			draw_circle(h["pos"], 12.0, Color(0.28, 0.88, 1.0, 0.8))
+			if _hover_progress > 0.02:
+				draw_arc(h["pos"], 24.0, -PI / 2.0, -PI / 2.0 + TAU * _hover_progress, 24, Color.WHITE, 4.0)

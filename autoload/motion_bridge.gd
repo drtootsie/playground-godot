@@ -18,8 +18,9 @@ var _demo_time: float = 0.0
 var camera_texture: ImageTexture = null
 var _video_image := Image.new()
 
-# Normalized (0..1) player joints + normalized velocities
+# Normalized (0..1) player joints + target poses for 60Hz interpolation
 var players: Array[Dictionary] = []
+var _target_players: Array[Dictionary] = []
 
 # Fallback state for mouse / gamepad testing
 var _mouse_norm := Vector2(0.5, 0.5)
@@ -28,6 +29,9 @@ var _mouse_vel_norm := Vector2.ZERO
 var _joy_positions: Array[Vector2] = [Vector2(0.35, 0.55), Vector2(0.65, 0.55)]
 var _joy_velocities: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 var _using_joypad: Array[bool] = [false, false]
+var _remote_pos := Vector2(0.5, 0.72)
+var _remote_vel := Vector2.ZERO
+var _using_remote: bool = false
 
 
 func _ready() -> void:
@@ -64,6 +68,7 @@ func _process(delta: float) -> void:
 
 	_poll_udp(now, dt)
 	_poll_video(now)
+	_interpolate_players(dt)
 	if demo_mode:
 		_update_demo(dt)
 	else:
@@ -116,7 +121,31 @@ func _poll_udp(now: float, dt: float) -> void:
 				entry[joint + "_vel"] = Vector2.ZERO
 		next_players.append(entry)
 
-	players = next_players
+	_target_players = next_players
+	if players.is_empty():
+		players = next_players.duplicate(true)
+
+
+func _interpolate_players(dt: float) -> void:
+	if demo_mode or _target_players.is_empty():
+		return
+	var blend := clampf(22.0 * dt, 0.0, 1.0)
+	while players.size() < _target_players.size():
+		players.append(_target_players[players.size()].duplicate(true))
+	if players.size() > _target_players.size():
+		players.resize(_target_players.size())
+	for i in range(_target_players.size()):
+		var tgt: Dictionary = _target_players[i]
+		var cur: Dictionary = players[i]
+		cur["id"] = tgt["id"]
+		for joint in JOINT_NAMES:
+			var tpt: Variant = tgt.get(joint, null)
+			var cpt: Variant = cur.get(joint, null)
+			if tpt is Vector2 and cpt is Vector2:
+				cur[joint] = (cpt as Vector2).lerp(tpt as Vector2, blend)
+			else:
+				cur[joint] = tpt
+			cur[joint + "_vel"] = tgt.get(joint + "_vel", Vector2.ZERO)
 
 
 func _poll_video(now: float) -> void:
@@ -178,6 +207,17 @@ func _update_fallback(dt: float) -> void:
 			_prev_mouse_norm = next_m
 			_mouse_norm = next_m
 
+	var dpad := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	if dpad.length() > 0.1 or Input.is_action_pressed("ui_accept"):
+		_using_remote = true
+		var move := dpad * 0.90 * dt
+		if Input.is_action_pressed("ui_accept"):
+			move.y -= 1.15 * dt
+		_remote_pos = (_remote_pos + move).clamp(Vector2(0.05, 0.12), Vector2(0.95, 0.88))
+		_remote_vel = dpad * 0.90
+	else:
+		_remote_vel = Vector2.ZERO
+
 	for idx in range(2):
 		var ax := Input.get_joy_axis(idx, JOY_AXIS_LEFT_X)
 		var ay := Input.get_joy_axis(idx, JOY_AXIS_LEFT_Y)
@@ -214,9 +254,9 @@ func get_hand_pointers(viewport_size: Vector2) -> Array[Dictionary]:
 					})
 		return out
 
-	# Fallback: Mouse / Gamepad pointers
-	var p0_pos := _joy_positions[0] if _using_joypad[0] else _mouse_norm
-	var p0_vel := _joy_velocities[0] if _using_joypad[0] else _mouse_vel_norm
+	# Fallback: Mouse / Gamepad / TV Remote D-Pad pointers
+	var p0_pos := _remote_pos if _using_remote else (_joy_positions[0] if _using_joypad[0] else _mouse_norm)
+	var p0_vel := _remote_vel if _using_remote else (_joy_velocities[0] if _using_joypad[0] else _mouse_vel_norm)
 	out.append({
 		"player_id": 0,
 		"joint": "right_hand",
