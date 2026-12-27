@@ -1,6 +1,7 @@
 extends Control
 
 const GameOverOverlayScript := preload("res://scripts/ui/game_over_overlay.gd")
+const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const BALLOON_GRAVITY := 240.0
 const BALLOON_COLORS := [
 	Color(0.28, 0.82, 1.0),
@@ -213,7 +214,7 @@ func _finish_game() -> void:
 
 func _draw() -> void:
 	var vp := get_viewport_rect().size
-	draw_rect(Rect2(Vector2.ZERO, vp), Color(0.07, 0.11, 0.22))
+	BackdropHelper.draw_backdrop(self, vp, Color(0.07, 0.11, 0.22), 0.46)
 	# Floor danger line
 	draw_rect(Rect2(Vector2(0, vp.y - 16), Vector2(vp.x, 16)), Color(0.95, 0.28, 0.38, 0.55))
 

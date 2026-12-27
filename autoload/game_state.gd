@@ -24,15 +24,43 @@ const GAME_META := {
 		"accent": Color(1.0, 0.82, 0.22),
 		"badge": "HANDS + HEAD",
 	},
+	"floor_is_lava": {
+		"title": "Floor Is Lava",
+		"subtitle": "Hop to safe rocks & jump over rising lava!",
+		"scene": "res://scenes/games/floor_is_lava.tscn",
+		"accent": Color(1.0, 0.36, 0.14),
+		"badge": "JUMP + MOVE",
+	},
+	"pup_rescue": {
+		"title": "Pup Rescue Patrol",
+		"subtitle": "Spray fires, catch kittens & smash boulders!",
+		"scene": "res://scenes/games/pup_rescue.tscn",
+		"accent": Color(0.24, 0.62, 1.0),
+		"badge": "RESCUE MISSIONS",
+	},
+}
+
+const TROPHY_META := {
+	"fruit_master": {"title": "Fruit Ninja", "desc": "Score 100+ in Fruit Slice"},
+	"balloon_hero": {"title": "Balloon Hero", "desc": "15+ bounces in Keepy Uppy"},
+	"star_explorer": {"title": "Star Explorer", "desc": "Score 120+ in Star Catcher"},
+	"lava_jumper": {"title": "Lava Jumper", "desc": "Survive Wave 4 in Floor Is Lava"},
+	"chief_pup": {"title": "Chief Rescue Pup", "desc": "Score 150+ in Pup Rescue"},
+	"teamwork": {"title": "Teamwork!", "desc": "Play a game in 2-Player mode"},
 }
 
 var player_count: int = 1
 var udp_port: int = 4242
+var video_port: int = 4243
+var show_camera_feed: bool = true
 var high_scores: Dictionary = {
 	"fruit_slice": 0,
 	"keepy_uppy": 0,
 	"star_catcher": 0,
+	"floor_is_lava": 0,
+	"pup_rescue": 0,
 }
+var trophies: Dictionary = {}
 
 var last_game_id: String = ""
 var last_score: int = 0
@@ -59,6 +87,10 @@ func load_save() -> void:
 			if scores.has(key):
 				high_scores[key] = int(scores[key])
 	player_count = clampi(int(parsed.get("player_count", 1)), 1, 2)
+	show_camera_feed = bool(parsed.get("show_camera_feed", true))
+	var saved_trophies: Variant = parsed.get("trophies", {})
+	if typeof(saved_trophies) == TYPE_DICTIONARY:
+		trophies = saved_trophies.duplicate()
 
 
 func save_data() -> void:
@@ -67,9 +99,25 @@ func save_data() -> void:
 		return
 	var payload := {
 		"player_count": player_count,
+		"show_camera_feed": show_camera_feed,
 		"high_scores": high_scores,
+		"trophies": trophies,
 	}
 	file.store_string(JSON.stringify(payload, "\t"))
+
+
+func unlock_trophy(trophy_id: String) -> void:
+	if TROPHY_META.has(trophy_id) and not bool(trophies.get(trophy_id, false)):
+		trophies[trophy_id] = true
+		save_data()
+
+
+func get_trophy_count() -> int:
+	var count := 0
+	for k in TROPHY_META.keys():
+		if bool(trophies.get(k, false)):
+			count += 1
+	return count
 
 
 func record_score(game_id: String, score: int, best_streak: int = 0) -> bool:
@@ -80,6 +128,18 @@ func record_score(game_id: String, score: int, best_streak: int = 0) -> bool:
 	last_is_new_best = score > prev_best
 	if last_is_new_best:
 		high_scores[game_id] = score
+	if player_count >= 2:
+		unlock_trophy("teamwork")
+	if game_id == "fruit_slice" and score >= 100:
+		unlock_trophy("fruit_master")
+	elif game_id == "keepy_uppy" and score >= 15:
+		unlock_trophy("balloon_hero")
+	elif game_id == "star_catcher" and score >= 120:
+		unlock_trophy("star_explorer")
+	elif game_id == "floor_is_lava" and best_streak >= 4:
+		unlock_trophy("lava_jumper")
+	elif game_id == "pup_rescue" and score >= 150:
+		unlock_trophy("chief_pup")
 	save_data()
 	return last_is_new_best
 

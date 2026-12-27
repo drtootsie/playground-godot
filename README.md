@@ -3,9 +3,14 @@
 A full-body & hand-tracking party game hub built with **Godot 4.8 (GL Compatibility)** and a **Python OpenCV + MediaPipe** pose bridge. Plays on your TV via **HDMI** or natively on **Google TV** over Wi-Fi/LAN.
 
 ## Included Games
-1. **Fruit Ninja (Slice Party)** — Wave your hands fast to slice flying fruit combos, build 3x–5x streaks, and dodge bombs!
-2. **Keepy Uppy (Balloon Bash)** — Bounce balloons using your hands, head, knees, or feet! Milestones spawn extra balloons.
-3. **Star Catcher (Cosmic Rush)** — Catch golden stars with your hands and head while dodging red meteors!
+1. **Fruit Slice** — Wave your hands fast to slice flying fruit combos, build 3x–5x streaks, and dodge bombs!
+2. **Keepy Uppy** — Bounce balloons using your hands, head, knees, or feet! Milestones spawn extra balloons.
+3. **Star Catcher** — Catch golden stars & comets with your hands and head while dodging red meteors!
+4. **Floor Is Lava** — Hop to safe rocks and jump over rising lava waves while grabbing Ice Gems!
+5. **Pup Rescue Patrol** — Rotate through Blaze's Fire Hose Splash, Dash's Parachute Kitten Rescue, and Rubble's Boulder Smash!
+
+## Live Kids-on-TV Mirror
+The vision bridge streams mirrored JPEG frames over UDP port `4243` alongside pose tracking (`4242`), so your kids see themselves **live on the TV screen** behind every game (toggleable via **TV Mirror: ON/OFF** in the Hub).
 
 ## Quick Start (HDMI to TV or Desktop)
 1. Start the USB webcam pose bridge:

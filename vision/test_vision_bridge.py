@@ -14,6 +14,7 @@ from vision_bridge import (
     RIGHT_WRIST,
     PoseSmoother,
     build_packet,
+    encode_video_frame,
     extract_players,
 )
 
@@ -62,6 +63,14 @@ class VisionBridgeTests(unittest.TestCase):
         decoded = json.loads(pkt.decode("utf-8"))
         self.assertEqual(decoded["t"], 1234)
         self.assertEqual(decoded["players"][0]["head"], [0.5, 0.2])
+
+    def test_encode_video_frame_fits_udp(self) -> None:
+        import numpy as np
+
+        dummy = np.zeros((360, 640, 3), dtype=np.uint8)
+        jpg = encode_video_frame(dummy, width=480, height=270, quality=62)
+        self.assertTrue(jpg.startswith(b"\xff\xd8"))
+        self.assertLess(len(jpg), 60000)
 
 
 if __name__ == "__main__":

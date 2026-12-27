@@ -6,9 +6,15 @@ const JOINT_NAMES := ["head", "left_hand", "right_hand", "left_foot", "right_foo
 const CAMERA_TIMEOUT_SEC := 1.5
 
 var _udp := PacketPeerUDP.new()
+var _video_udp := PacketPeerUDP.new()
 var _bound: bool = false
+var _video_bound: bool = false
 var _last_packet_time: float = -10.0
+var _last_video_time: float = -10.0
 var camera_connected: bool = false
+var has_video_feed: bool = false
+var camera_texture: ImageTexture = null
+var _video_image := Image.new()
 
 # Normalized (0..1) player joints + normalized velocities
 var players: Array[Dictionary] = []
@@ -24,6 +30,7 @@ var _using_joypad: Array[bool] = [false, false]
 
 func _ready() -> void:
 	bind_port(GameState.udp_port)
+	bind_video_port(GameState.video_port)
 
 
 func bind_port(port: int) -> void:
@@ -36,13 +43,25 @@ func bind_port(port: int) -> void:
 		push_warning("MotionBridge: Failed to bind UDP port %d (err=%d)" % [port, err])
 
 
+func bind_video_port(port: int) -> void:
+	if _video_bound:
+		_video_udp.close()
+		_video_bound = false
+	var err := _video_udp.bind(port, "*")
+	_video_bound = (err == OK)
+	if not _video_bound:
+		push_warning("MotionBridge: Failed to bind Video UDP port %d (err=%d)" % [port, err])
+
+
 func _process(delta: float) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var dt := maxf(delta, 0.001)
 
 	_poll_udp(now, dt)
+	_poll_video(now)
 	_update_fallback(dt)
 
+	has_video_feed = (now - _last_video_time) <= CAMERA_TIMEOUT_SEC
 	var is_cam := (now - _last_packet_time) <= CAMERA_TIMEOUT_SEC
 	if is_cam != camera_connected:
 		camera_connected = is_cam
@@ -90,6 +109,23 @@ func _poll_udp(now: float, dt: float) -> void:
 		next_players.append(entry)
 
 	players = next_players
+
+
+func _poll_video(now: float) -> void:
+	if not _video_bound:
+		return
+	var latest_bytes := PackedByteArray()
+	while _video_udp.get_available_packet_count() > 0:
+		latest_bytes = _video_udp.get_packet()
+	if latest_bytes.is_empty():
+		return
+	var err := _video_image.load_jpg_from_buffer(latest_bytes)
+	if err == OK:
+		if camera_texture == null:
+			camera_texture = ImageTexture.create_from_image(_video_image)
+		else:
+			camera_texture.update(_video_image)
+		_last_video_time = now
 
 
 func _update_fallback(dt: float) -> void:

@@ -156,6 +156,17 @@ def build_packet(players: list[dict[str, Any]], timestamp_ms: int) -> bytes:
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 
 
+def encode_video_frame(frame_bgr: Any, width: int = 480, height: int = 270, quality: int = 62) -> bytes:
+    """Resize and JPEG-encode a BGR frame so it fits inside a single UDP packet."""
+    import cv2
+
+    resized = cv2.resize(frame_bgr, (width, height), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", resized, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+    if not ok:
+        return b""
+    return buf.tobytes()
+
+
 def run_bridge(args: argparse.Namespace) -> int:
     import cv2
     import mediapipe as mp
@@ -184,12 +195,16 @@ def run_bridge(args: argparse.Namespace) -> int:
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     target = (args.host, args.port)
+    video_target = (args.host, args.video_port)
     smoother = PoseSmoother(alpha=args.smooth)
     mirror_x = not args.no_mirror
+    send_video = not args.no_video
+    video_interval = 1.0 / max(5.0, float(args.video_fps))
+    last_video_t = 0.0
 
     print(
         f"[vision_bridge] Streaming camera {args.camera} -> udp://{args.host}:{args.port} "
-        f"(players={args.players}, mirror={mirror_x})"
+        f"(video={'udp://%s:%d' % video_target if send_video else 'off'}, players={args.players}, mirror={mirror_x})"
     )
 
     start_ns = time.monotonic_ns()
@@ -216,6 +231,14 @@ def run_bridge(args: argparse.Namespace) -> int:
             )
             players = smoother.smooth(players)
             sock.sendto(build_packet(players, ts_ms), target)
+
+            now_mono = time.monotonic()
+            if send_video and (now_mono - last_video_t) >= video_interval:
+                disp_src = cv2.flip(frame_bgr, 1) if mirror_x else frame_bgr
+                jpg_bytes = encode_video_frame(disp_src, width=args.video_width, height=args.video_height, quality=args.video_quality)
+                if 0 < len(jpg_bytes) <= 60000:
+                    sock.sendto(jpg_bytes, video_target)
+                last_video_t = now_mono
 
             frames += 1
             now = time.monotonic()
@@ -261,7 +284,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Webcam pose tracker -> Godot UDP bridge")
     parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default: 0)")
     parser.add_argument("--host", default="127.0.0.1", help="Target IP (127.0.0.1 or Google TV IP)")
-    parser.add_argument("--port", type=int, default=4242, help="UDP port (default: 4242)")
+    parser.add_argument("--port", type=int, default=4242, help="UDP pose port (default: 4242)")
+    parser.add_argument("--video-port", type=int, default=4243, help="UDP JPEG video port (default: 4243)")
+    parser.add_argument("--video-fps", type=float, default=24.0, help="Live TV mirror video FPS (default: 24)")
+    parser.add_argument("--video-width", type=int, default=480, help="Video stream width (default: 480)")
+    parser.add_argument("--video-height", type=int, default=270, help="Video stream height (default: 270)")
+    parser.add_argument("--video-quality", type=int, default=62, help="JPEG quality 20..95 (default: 62)")
+    parser.add_argument("--no-video", action="store_true", help="Disable live video stream to TV")
     parser.add_argument("--players", type=int, default=2, help="Max simultaneous players (default: 2)")
     parser.add_argument("--width", type=int, default=640, help="Capture width (default: 640)")
     parser.add_argument("--height", type=int, default=360, help="Capture height (default: 360)")

@@ -25,6 +25,8 @@ func _run_all() -> void:
 		"res://scenes/games/fruit_slice.tscn",
 		"res://scenes/games/keepy_uppy.tscn",
 		"res://scenes/games/star_catcher.tscn",
+		"res://scenes/games/floor_is_lava.tscn",
+		"res://scenes/games/pup_rescue.tscn",
 	]:
 		var packed := ResourceLoader.load(path) as PackedScene
 		_assert(packed != null, "Load PackedScene: " + path)
@@ -50,7 +52,7 @@ func _run_all() -> void:
 	var am := root.get_node_or_null("AudioManager")
 	_assert(am != null, "AudioManager autoload present")
 	if am != null:
-		for sfx in ["hover", "select", "slice", "boop", "star", "bomb", "miss", "fanfare"]:
+		for sfx in ["hover", "select", "slice", "boop", "star", "bomb", "miss", "fanfare", "jump", "splash", "siren", "lava"]:
 			_assert(am._sounds.has(sfx), "AudioManager has SFX: " + sfx)
 
 	# 4. Verify MotionBridge fallback & UDP pose injection

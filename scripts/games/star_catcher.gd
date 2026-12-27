@@ -1,6 +1,7 @@
 extends Control
 
 const GameOverOverlayScript := preload("res://scripts/ui/game_over_overlay.gd")
+const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
 const ROUND_TIME := 60.0
 const PLAYER_COLORS := [Color(0.28, 0.88, 1.0), Color(0.96, 0.45, 0.85)]
 
@@ -208,7 +209,7 @@ func _draw() -> void:
 	var vp := get_viewport_rect().size
 	var shake_off := Vector2(randf_range(-_shake, _shake), randf_range(-_shake, _shake))
 	draw_set_transform(shake_off, 0.0, Vector2.ONE)
-	draw_rect(Rect2(-Vector2(30, 30), vp + Vector2(60, 60)), Color(0.05, 0.06, 0.15))
+	BackdropHelper.draw_backdrop(self, vp, Color(0.05, 0.06, 0.15), 0.46)
 
 	for p in _particles:
 		var a := clampf(p["life"] / p["max_life"], 0.0, 1.0)

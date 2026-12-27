@@ -24,6 +24,10 @@ func _ready() -> void:
 	_sounds["bomb"] = _make_noise_sweep(190.0, 55.0, 0.32, 0.42)
 	_sounds["miss"] = _make_tone(240.0, 130.0, 0.20, 0.28, "saw")
 	_sounds["fanfare"] = _make_chord([523.25, 659.25, 783.99, 1046.5], 0.42, 0.26)
+	_sounds["jump"] = _make_tone(260.0, 680.0, 0.14, 0.28, "sine")
+	_sounds["splash"] = _make_noise_sweep(1200.0, 420.0, 0.12, 0.26)
+	_sounds["siren"] = _make_tone(640.0, 920.0, 0.18, 0.22, "triangle")
+	_sounds["lava"] = _make_noise_sweep(140.0, 70.0, 0.26, 0.30)
 
 
 func play_sfx(name: String, pitch_scale: float = 1.0) -> void:
