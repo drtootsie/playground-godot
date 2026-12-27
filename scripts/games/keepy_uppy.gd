@@ -118,11 +118,22 @@ func _spawn_balloon(vp: Vector2, color_idx: int, kind: String = "normal") -> voi
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not _game_over and not _countdown.active:
-		_paused = not _paused
-		if _paused:
-			_pause_overlay.open_pause()
-		else:
-			_pause_overlay.visible = false
+		_handle_back_press()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not _game_over and not _countdown.active:
+		_handle_back_press()
+
+
+func _handle_back_press() -> void:
+	if _paused:
+		_pause_overlay.visible = false
+		_paused = false
+		GameState.go_to_hub()
+	else:
+		_paused = true
+		_pause_overlay.open_pause()
 
 
 func _process(delta: float) -> void:
