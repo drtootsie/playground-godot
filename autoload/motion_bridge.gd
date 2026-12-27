@@ -15,6 +15,11 @@ var camera_connected: bool = false
 var low_light_warning: bool = false
 var has_video_feed: bool = false
 var demo_mode: bool = false
+var pose_hz: int = 0
+var video_hz: int = 0
+var _pose_pkt_count: int = 0
+var _video_pkt_count: int = 0
+var _hz_timer: float = 0.0
 var _demo_time: float = 0.0
 var camera_texture: ImageTexture = null
 var _video_image := Image.new()
@@ -77,6 +82,13 @@ func _process(delta: float) -> void:
 
 	has_video_feed = (now - _last_video_time) <= CAMERA_TIMEOUT_SEC
 	var is_cam := demo_mode or ((now - _last_packet_time) <= CAMERA_TIMEOUT_SEC)
+	_hz_timer += dt
+	if _hz_timer >= 1.0:
+		pose_hz = roundi(float(_pose_pkt_count) / _hz_timer)
+		video_hz = roundi(float(_video_pkt_count) / _hz_timer)
+		_pose_pkt_count = 0
+		_video_pkt_count = 0
+		_hz_timer = 0.0
 	if is_cam != camera_connected:
 		camera_connected = is_cam
 		camera_status_changed.emit(camera_connected)
@@ -98,6 +110,7 @@ func _poll_udp(now: float, dt: float) -> void:
 		return
 
 	_last_packet_time = now
+	_pose_pkt_count += 1
 	low_light_warning = bool(latest_packet.get("low_light", false))
 	var incoming: Array = latest_packet.get("players", [])
 	var next_players: Array[Dictionary] = []
@@ -172,6 +185,7 @@ func _poll_video(now: float) -> void:
 		else:
 			camera_texture.update(_video_image)
 		_last_video_time = now
+		_video_pkt_count += 1
 
 
 func _update_demo(dt: float) -> void:

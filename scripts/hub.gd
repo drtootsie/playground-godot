@@ -457,7 +457,7 @@ func _toggle_demo() -> void:
 
 func _on_camera_status_changed(connected: bool) -> void:
 	if connected:
-		_cam_pill_label.text = "CAM LIVE (%dP)" % MotionBridge.get_player_count_detected()
+		_cam_pill_label.text = "CAM LIVE (%dP • %dHz)" % [MotionBridge.get_player_count_detected(), MotionBridge.pose_hz]
 		_cam_pill_style.bg_color = Color(0.12, 0.56, 0.34)
 	else:
 		_cam_pill_label.text = "MOUSE / PAD"
@@ -466,6 +466,8 @@ func _on_camera_status_changed(connected: bool) -> void:
 
 func _process(delta: float) -> void:
 	_bg_time += delta
+	if MotionBridge.camera_connected:
+		_cam_pill_label.text = "CAM LIVE (%dP • %dHz)" % [MotionBridge.get_player_count_detected(), MotionBridge.pose_hz]
 	_update_hand_hover(delta)
 	queue_redraw()
 	var cl: Variant = get_meta("cursor_layer", null)
