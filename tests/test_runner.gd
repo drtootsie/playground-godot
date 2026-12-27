@@ -27,6 +27,7 @@ func _run_all() -> void:
 		"res://scenes/games/star_catcher.tscn",
 		"res://scenes/games/floor_is_lava.tscn",
 		"res://scenes/games/pup_rescue.tscn",
+		"res://scenes/games/freeze_dance.tscn",
 	]:
 		var packed := ResourceLoader.load(path) as PackedScene
 		_assert(packed != null, "Load PackedScene: " + path)

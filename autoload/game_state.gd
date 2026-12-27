@@ -38,6 +38,13 @@ const GAME_META := {
 		"accent": Color(0.24, 0.62, 1.0),
 		"badge": "RESCUE MISSIONS",
 	},
+	"freeze_dance": {
+		"title": "Red Light, Green Light",
+		"subtitle": "Dance fast on Green—freeze like a statue on Red!",
+		"scene": "res://scenes/games/freeze_dance.tscn",
+		"accent": Color(0.32, 0.94, 0.56),
+		"badge": "FREEZE DANCE",
+	},
 }
 
 const TROPHY_META := {
@@ -46,6 +53,7 @@ const TROPHY_META := {
 	"star_explorer": {"title": "Star Explorer", "desc": "Score 120+ in Star Catcher"},
 	"lava_jumper": {"title": "Lava Jumper", "desc": "Survive Wave 4 in Floor Is Lava"},
 	"chief_pup": {"title": "Chief Rescue Pup", "desc": "Score 150+ in Pup Rescue"},
+	"freeze_master": {"title": "Statue Star", "desc": "Score 150+ in Red Light Green Light"},
 	"teamwork": {"title": "Teamwork!", "desc": "Play a game in 2-Player mode"},
 }
 
@@ -77,6 +85,7 @@ var high_scores: Dictionary = {
 	"star_catcher": 0,
 	"floor_is_lava": 0,
 	"pup_rescue": 0,
+	"freeze_dance": 0,
 }
 var trophies: Dictionary = {}
 
@@ -187,6 +196,8 @@ func record_score(game_id: String, score: int, best_streak: int = 0) -> bool:
 		unlock_trophy("lava_jumper")
 	elif game_id == "pup_rescue" and score >= 150:
 		unlock_trophy("chief_pup")
+	elif game_id == "freeze_dance" and score >= 150:
+		unlock_trophy("freeze_master")
 	save_data()
 	return last_is_new_best
 

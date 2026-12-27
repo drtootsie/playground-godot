@@ -1,7 +1,7 @@
 extends Control
 
 const BackdropHelper := preload("res://scripts/ui/camera_backdrop.gd")
-const GAME_ORDER := ["fruit_slice", "keepy_uppy", "star_catcher", "floor_is_lava", "pup_rescue"]
+const GAME_ORDER := ["fruit_slice", "keepy_uppy", "star_catcher", "floor_is_lava", "pup_rescue", "freeze_dance"]
 const HOVER_LAUNCH_TIME := 1.05
 
 var _cards: Dictionary = {}
@@ -565,6 +565,11 @@ func _draw_single_card_art(ci: Control, game_id: String) -> void:
 			ci.draw_circle(c + Vector2(-10, -8), 4.5, Color.WHITE)
 			ci.draw_circle(c + Vector2(0, -12), 4.5, Color.WHITE)
 			ci.draw_circle(c + Vector2(10, -8), 4.5, Color.WHITE)
+		"freeze_dance":
+			ci.draw_rect(Rect2(c + Vector2(-14, -26), Vector2(28, 56)), Color(0.14, 0.16, 0.28))
+			ci.draw_circle(c + Vector2(0, -14), 7.0, Color(1.0, 0.24, 0.24))
+			ci.draw_circle(c + Vector2(0, 2), 7.0, Color(1.0, 0.84, 0.20))
+			ci.draw_circle(c + Vector2(0, 18), 7.0, Color(0.28, 0.94, 0.52))
 
 
 func _draw_star_on(ci: Control, center: Vector2, outer_r: float, inner_r: float, col: Color) -> void:
