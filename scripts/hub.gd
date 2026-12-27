@@ -166,6 +166,14 @@ func _build_ui() -> void:
 	_build_settings_modal()
 	_build_trophy_modal()
 
+	var cursor_layer := Control.new()
+	cursor_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cursor_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cursor_layer.z_index = 20
+	cursor_layer.draw.connect(func() -> void: _draw_cursors(cursor_layer))
+	add_child(cursor_layer)
+	set_meta("cursor_layer", cursor_layer)
+
 
 func _make_pill_button(text_val: String, bg: Color, min_w: int = 120) -> Button:
 	var btn := Button.new()
@@ -215,11 +223,19 @@ func _create_game_card(game_id: String) -> Button:
 	btn.add_theme_stylebox_override("hover", sb_hover)
 	btn.add_theme_stylebox_override("focus", sb_hover)
 
+	var m_box := MarginContainer.new()
+	m_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	m_box.add_theme_constant_override("margin_left", 22)
+	m_box.add_theme_constant_override("margin_right", 22)
+	m_box.add_theme_constant_override("margin_top", 18)
+	m_box.add_theme_constant_override("margin_bottom", 18)
+	btn.add_child(m_box)
+
 	var vbox := VBoxContainer.new()
-	vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_theme_constant_override("separation", 6)
-	btn.add_child(vbox)
+	m_box.add_child(vbox)
 
 	var badge_row := HBoxContainer.new()
 	badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -238,10 +254,11 @@ func _create_game_card(game_id: String) -> Button:
 	best.add_theme_color_override("font_color", Color(1.0, 0.86, 0.32))
 	badge_row.add_child(best)
 
-	var art_spacer := Control.new()
-	art_spacer.custom_minimum_size = Vector2(0, 74)
-	art_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(art_spacer)
+	var art_box := Control.new()
+	art_box.custom_minimum_size = Vector2(0, 74)
+	art_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_box.draw.connect(func() -> void: _draw_single_card_art(art_box, game_id))
+	vbox.add_child(art_box)
 
 	var title := Label.new()
 	title.text = meta["title"]
@@ -448,6 +465,9 @@ func _process(delta: float) -> void:
 	_bg_time += delta
 	_update_hand_hover(delta)
 	queue_redraw()
+	var cl: Variant = get_meta("cursor_layer", null)
+	if cl is Control:
+		(cl as Control).queue_redraw()
 
 
 func _update_hand_hover(delta: float) -> void:
@@ -506,59 +526,49 @@ func _draw() -> void:
 		var oy: float = float(orb["y"]) + sin(_bg_time * 0.8 + float(orb["phase"])) * 0.04
 		draw_circle(Vector2(ox * vp.x, oy * vp.y), orb["r"], orb["color"])
 
-	_draw_card_art()
 	BackdropHelper.draw_player_halos(self, vp)
 
+
+func _draw_cursors(ci: Control) -> void:
+	var vp := get_viewport_rect().size
 	for h in MotionBridge.get_hand_pointers(vp):
 		var pos: Vector2 = h["pos"]
 		var col: Color = GameState.get_player_color(int(h["player_id"]))
-		draw_circle(pos, 15.0, Color(col.r, col.g, col.b, 0.35))
-		draw_circle(pos, 8.0, col)
+		ci.draw_circle(pos, 15.0, Color(col.r, col.g, col.b, 0.38))
+		ci.draw_circle(pos, 8.0, col)
 		if _hover_progress > 0.02 and MotionBridge.camera_connected:
-			draw_arc(pos, 26.0, -PI / 2.0, -PI / 2.0 + TAU * _hover_progress, 28, Color.WHITE, 5.0)
+			ci.draw_arc(pos, 26.0, -PI / 2.0, -PI / 2.0 + TAU * _hover_progress, 28, Color.WHITE, 5.0)
 
 
-func _draw_card_art() -> void:
-	if _cards.has("fruit_slice"):
-		var r: Rect2 = _cards["fruit_slice"].get_global_rect()
-		var c := Vector2(r.position.x + 62, r.position.y + 84)
-		draw_circle(c, 26, Color(0.22, 0.78, 0.38))
-		draw_circle(c, 20, Color(0.96, 0.25, 0.34))
-		draw_line(c + Vector2(-28, 18), c + Vector2(30, -22), Color(0.32, 0.90, 1.0), 4.0, true)
-
-	if _cards.has("keepy_uppy"):
-		var r: Rect2 = _cards["keepy_uppy"].get_global_rect()
-		var c := Vector2(r.position.x + 62, r.position.y + 84 + sin(_bg_time * 3.0) * 4.0)
-		draw_circle(c + Vector2(18, 6), 18, Color(0.96, 0.45, 0.85, 0.85))
-		draw_circle(c, 24, Color(0.28, 0.82, 1.0))
-		draw_circle(c + Vector2(-7, -7), 6, Color(1, 1, 1, 0.45))
-
-	if _cards.has("star_catcher"):
-		var r: Rect2 = _cards["star_catcher"].get_global_rect()
-		var c := Vector2(r.position.x + 62, r.position.y + 84)
-		_draw_star(c, 26, 11, Color(1.0, 0.84, 0.22))
-		draw_circle(c + Vector2(28, -14), 5, Color(0.42, 0.95, 1.0))
-
-	if _cards.has("floor_is_lava"):
-		var r: Rect2 = _cards["floor_is_lava"].get_global_rect()
-		var c := Vector2(r.position.x + 62, r.position.y + 88)
-		draw_rect(Rect2(c + Vector2(-32, 8), Vector2(64, 16)), Color(1.0, 0.32, 0.12))
-		draw_rect(Rect2(c + Vector2(-22, -8), Vector2(44, 14)), Color(0.45, 0.88, 0.56))
-
-	if _cards.has("pup_rescue"):
-		var r: Rect2 = _cards["pup_rescue"].get_global_rect()
-		var c := Vector2(r.position.x + 62, r.position.y + 84)
-		draw_circle(c, 24, Color(0.22, 0.56, 0.96))
-		draw_circle(c + Vector2(0, 4), 9, Color.WHITE)
-		draw_circle(c + Vector2(-10, -8), 4.5, Color.WHITE)
-		draw_circle(c + Vector2(0, -12), 4.5, Color.WHITE)
-		draw_circle(c + Vector2(10, -8), 4.5, Color.WHITE)
+func _draw_single_card_art(ci: Control, game_id: String) -> void:
+	var c := Vector2(36, 40)
+	match game_id:
+		"fruit_slice":
+			ci.draw_circle(c, 26, Color(0.22, 0.78, 0.38))
+			ci.draw_circle(c, 20, Color(0.96, 0.25, 0.34))
+			ci.draw_line(c + Vector2(-28, 18), c + Vector2(30, -22), Color(0.32, 0.90, 1.0), 4.0, true)
+		"keepy_uppy":
+			ci.draw_circle(c + Vector2(18, 6), 18, Color(0.96, 0.45, 0.85, 0.90))
+			ci.draw_circle(c, 24, Color(0.28, 0.82, 1.0))
+			ci.draw_circle(c + Vector2(-7, -7), 6, Color(1, 1, 1, 0.45))
+		"star_catcher":
+			_draw_star_on(ci, c, 26, 11, Color(1.0, 0.84, 0.22))
+			ci.draw_circle(c + Vector2(28, -14), 5, Color(0.42, 0.95, 1.0))
+		"floor_is_lava":
+			ci.draw_rect(Rect2(c + Vector2(-32, 8), Vector2(64, 16)), Color(1.0, 0.32, 0.12))
+			ci.draw_rect(Rect2(c + Vector2(-22, -8), Vector2(44, 14)), Color(0.45, 0.88, 0.56))
+		"pup_rescue":
+			ci.draw_circle(c, 24, Color(0.22, 0.56, 0.96))
+			ci.draw_circle(c + Vector2(0, 4), 9, Color.WHITE)
+			ci.draw_circle(c + Vector2(-10, -8), 4.5, Color.WHITE)
+			ci.draw_circle(c + Vector2(0, -12), 4.5, Color.WHITE)
+			ci.draw_circle(c + Vector2(10, -8), 4.5, Color.WHITE)
 
 
-func _draw_star(center: Vector2, outer_r: float, inner_r: float, col: Color) -> void:
+func _draw_star_on(ci: Control, center: Vector2, outer_r: float, inner_r: float, col: Color) -> void:
 	var pts := PackedVector2Array()
 	for i in range(10):
 		var angle := -PI / 2.0 + float(i) * PI / 5.0
 		var rad := outer_r if i % 2 == 0 else inner_r
 		pts.append(center + Vector2(cos(angle), sin(angle)) * rad)
-	draw_colored_polygon(pts, col)
+	ci.draw_colored_polygon(pts, col)
