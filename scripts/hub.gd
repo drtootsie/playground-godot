@@ -160,7 +160,7 @@ func _build_ui() -> void:
 
 	var footer := Label.new()
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer.text = "Hold your hand over any game (1s) to play  •  TV Remote D-Pad + Select also works"
+	footer.text = "Use your TV Remote D-Pad + Select to pick a game  •  Back = Pause / Hub"
 	footer.add_theme_font_size_override("font_size", 15)
 	footer.add_theme_color_override("font_color", Color(0.72, 0.80, 0.96))
 	root_vbox.add_child(footer)
@@ -468,58 +468,14 @@ func _process(delta: float) -> void:
 	_bg_time += delta
 	if MotionBridge.camera_connected:
 		_cam_pill_label.text = "CAM LIVE (%dP • %dHz)" % [MotionBridge.get_player_count_detected(), MotionBridge.pose_hz]
-	_update_hand_hover(delta)
 	queue_redraw()
 	var cl: Variant = get_meta("cursor_layer", null)
 	if cl is Control:
 		(cl as Control).queue_redraw()
 
 
-func _update_hand_hover(delta: float) -> void:
-	if not MotionBridge.camera_connected:
-		_hover_target = null
-		_hover_progress = 0.0
-		return
-
-	var vp_size := get_viewport_rect().size
-	var hands := MotionBridge.get_hand_pointers(vp_size)
-	var candidates: Array[Button] = []
-	if _settings_modal.visible:
-		candidates = _settings_buttons
-	elif _trophy_modal.visible and _trophy_close_btn != null:
-		candidates = [_trophy_close_btn]
-	else:
-		for gid in GAME_ORDER:
-			candidates.append(_cards[gid])
-		for b in _header_buttons:
-			candidates.append(b)
-
-	var hit_btn: Button = null
-	for btn in candidates:
-		var rect: Rect2 = btn.get_global_rect().grow(16.0)
-		for h in hands:
-			if rect.has_point(h["pos"]):
-				hit_btn = btn
-				break
-		if hit_btn != null:
-			break
-
-	if hit_btn == null:
-		_hover_target = null
-		_hover_progress = maxf(0.0, _hover_progress - delta * 2.5)
-		return
-
-	if hit_btn != _hover_target:
-		_hover_target = hit_btn
-		_hover_progress = 0.0
-		hit_btn.grab_focus()
-		AudioManager.play_sfx("hover")
-	else:
-		_hover_progress += delta / HOVER_LAUNCH_TIME
-		if _hover_progress >= 1.0:
-			_hover_progress = 0.0
-			_hover_target = null
-			hit_btn.pressed.emit()
+func _update_hand_hover(_delta: float) -> void:
+	pass
 
 
 func _draw() -> void:
