@@ -26,6 +26,8 @@ var _orbs: Array[Dictionary] = []
 var _hover_target: Button = null
 var _hover_progress: float = 0.0
 var _header_buttons: Array[Button] = []
+var _settings_buttons: Array[Button] = []
+var _trophy_close_btn: Button = null
 
 
 func _ready() -> void:
@@ -61,7 +63,7 @@ func _init_orbs() -> void:
 		Color(1.0, 0.82, 0.25, 0.10),
 		Color(0.45, 0.92, 0.65, 0.10),
 	]
-	for i in range(12):
+	for i in range(6):
 		_orbs.append({
 			"x": randf(),
 			"y": randf(),
@@ -332,6 +334,7 @@ func _build_settings_modal() -> void:
 	var close_btn := _make_pill_button("Close", Color(0.24, 0.62, 0.95), 160)
 	close_btn.pressed.connect(_close_modals)
 	vbox.add_child(close_btn)
+	_settings_buttons = [_mirror_btn, _color_btn, _hat_btn, _filter_btn, _mute_btn, _demo_btn, close_btn]
 
 
 func _build_trophy_modal() -> void:
@@ -353,9 +356,9 @@ func _build_trophy_modal() -> void:
 	_trophy_list_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_trophy_list_label)
 
-	var close_btn := _make_pill_button("Close", Color(0.24, 0.62, 0.95), 160)
-	close_btn.pressed.connect(_close_modals)
-	vbox.add_child(close_btn)
+	_trophy_close_btn = _make_pill_button("Close", Color(0.24, 0.62, 0.95), 160)
+	_trophy_close_btn.pressed.connect(_close_modals)
+	vbox.add_child(_trophy_close_btn)
 
 
 func _make_modal(w: int, h: int, border: Color) -> PanelContainer:
@@ -479,11 +482,10 @@ func _update_hand_hover(delta: float) -> void:
 	var vp_size := get_viewport_rect().size
 	var hands := MotionBridge.get_hand_pointers(vp_size)
 	var candidates: Array[Button] = []
-	if _settings_modal.visible or _trophy_modal.visible:
-		var active_modal := _settings_modal if _settings_modal.visible else _trophy_modal
-		for child in active_modal.find_children("*", "Button", true, false):
-			if child is Button and child.visible:
-				candidates.append(child as Button)
+	if _settings_modal.visible:
+		candidates = _settings_buttons
+	elif _trophy_modal.visible and _trophy_close_btn != null:
+		candidates = [_trophy_close_btn]
 	else:
 		for gid in GAME_ORDER:
 			candidates.append(_cards[gid])

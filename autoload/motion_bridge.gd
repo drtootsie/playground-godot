@@ -153,12 +153,15 @@ func _interpolate_players(dt: float) -> void:
 
 
 func _poll_video(now: float) -> void:
-	if not _video_bound:
+	if not _video_bound or not GameState.show_camera_feed:
 		return
 	var latest_bytes := PackedByteArray()
 	while _video_udp.get_available_packet_count() > 0:
 		latest_bytes = _video_udp.get_packet()
 	if latest_bytes.is_empty():
+		return
+	# Cap JPEG decode rate on low-power TVs (max ~20Hz)
+	if (now - _last_video_time) < 0.048:
 		return
 	var err := _video_image.load_jpg_from_buffer(latest_bytes)
 	if err == OK:

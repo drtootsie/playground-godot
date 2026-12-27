@@ -2,15 +2,16 @@ extends RefCounted
 
 
 static func draw_backdrop(ci: CanvasItem, vp: Vector2, fallback_bg: Color, scrim_alpha: float = 0.46) -> void:
-	ci.draw_rect(Rect2(-Vector2(30, 30), vp + Vector2(60, 60)), fallback_bg)
 	if GameState.show_camera_feed and MotionBridge.has_video_feed and MotionBridge.camera_texture != null:
-		var tint := Color(1, 1, 1, 0.88)
+		var dim := 1.0 - clampf(scrim_alpha, 0.0, 0.75)
+		var tint := Color(dim, dim, dim, 1.0)
 		if GameState.camera_filter == "neon":
-			tint = Color(0.75, 1.15, 1.30, 0.90)
+			tint = Color(dim * 0.75, dim * 1.15, dim * 1.30, 1.0)
 		elif GameState.camera_filter == "comic":
-			tint = Color(1.18, 1.05, 0.88, 0.92)
+			tint = Color(dim * 1.18, dim * 1.05, dim * 0.88, 1.0)
 		ci.draw_texture_rect(MotionBridge.camera_texture, Rect2(Vector2.ZERO, vp), false, tint)
-		ci.draw_rect(Rect2(Vector2.ZERO, vp), Color(fallback_bg.r, fallback_bg.g, fallback_bg.b, scrim_alpha))
+	else:
+		ci.draw_rect(Rect2(-Vector2(30, 30), vp + Vector2(60, 60)), fallback_bg)
 
 
 static func draw_player_halos(ci: CanvasItem, vp: Vector2) -> void:
